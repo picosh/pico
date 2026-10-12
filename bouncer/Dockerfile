@@ -12,7 +12,7 @@ COPY bouncer/subscriber-change.diff bouncer/network-security.diff ./
 
 WORKDIR /app/soju
 
-RUN git checkout v0.10.1
+RUN git checkout v0.11.1
 
 RUN git apply ../subscriber-change.diff
 RUN git apply ../network-security.diff
