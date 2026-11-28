@@ -201,16 +201,11 @@ func (m *LogsPage) connectToLogs(ctx context.Context) error {
 
 		err := json.Unmarshal([]byte(line), &parsedData)
 		if err != nil {
-			m.shared.Logger.Error("json unmarshal", "err", err, "line", line, "hidden", true)
+			m.shared.Logger.Error("json unmarshal", "err", err, "hidden", true)
 			continue
 		}
 
-		user := shared.AnyToStr(parsedData, "user")
-		userId := shared.AnyToStr(parsedData, "userId")
-
-		hidden := shared.AnyToBool(parsedData, "hidden")
-
-		if !hidden && (user == m.shared.User.Name || userId == m.shared.User.ID) {
+		if shared.LogVisibleTo(parsedData, m.shared.User) {
 			m.shared.App.PostEvent(LogLineLoaded{parsedData})
 		}
 	}

@@ -1,9 +1,12 @@
 package pico
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,7 +44,12 @@ func (d *cliTestDB) FindFeature(userID, name string) (*db.FeatureFlag, error) {
 func TestUserCommandImpersonation(t *testing.T) {
 	now := time.Now()
 	expires := now.Add(time.Hour)
-	logger := slog.New(slog.DiscardHandler)
+	logs, err := os.CreateTemp(t.TempDir(), "logs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = logs.Close() })
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	adminKey := newSigner(t)
 	aliceKey := newSigner(t)
 	bobKey := newSigner(t)
@@ -157,5 +165,30 @@ func TestUserCommandImpersonation(t *testing.T) {
 				t.Errorf("got user (%q, %q), want (%q, %q)", lines[0], lines[1], tt.wantName, tt.wantID)
 			}
 		})
+	}
+
+	if out := run("admin__alice", adminKey, "certs revoke id:fixture --write"); !strings.Contains(out, "revoked id:fixture") {
+		t.Fatalf("unexpected revocation output: %q", out)
+	}
+	want := map[string]bool{"connect": true, "revoked certs": true}
+	data, err := os.ReadFile(logs.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range bytes.SplitSeq(bytes.TrimSpace(data), []byte{'\n'}) {
+		var record map[string]any
+		if err := json.Unmarshal(line, &record); err != nil {
+			t.Fatal(err)
+		}
+		msg := shared.AnyToStr(record, "msg")
+		if (msg == "connect" && record["impersonatedUser"] == "alice") || msg == "revoked certs" {
+			if record["user"] != "root" || record["userId"] != "admin-id" || !shared.LogVisibleTo(record, cdb.users["admin-id"]) || shared.LogVisibleTo(record, cdb.users["alice-id"]) {
+				t.Fatalf("unexpected impersonated log: %s", line)
+			}
+			delete(want, msg)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("missing impersonated logs: %v", want)
 	}
 }

@@ -301,10 +301,7 @@ func (h *UploadHandler) Write(s *pssh.SSHServerConnSession, entry *sendutils.Fil
 	}
 
 	filename := filepath.Base(entry.Filepath)
-	logger = logger.With(
-		"user", user.Name,
-		"filename", filename,
-	)
+	logger = logger.With("filename", filename)
 
 	var text []byte
 	if b, err := io.ReadAll(entry.Reader); err == nil {

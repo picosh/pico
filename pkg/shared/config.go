@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/picosh/pico/pkg/db"
 
+	"github.com/picosh/utils/pipe"
 	pipeLogger "github.com/picosh/utils/pipe/log"
 )
 
@@ -106,19 +108,19 @@ func (c *CreateURL) RssBlogURL(username, tag string) string {
 }
 
 func CreateLogger(space string, withPipe bool) *slog.Logger {
-	logger := slog.New(
-		slog.NewTextHandler(
-			os.Stdout,
-			&slog.HandlerOptions{
-				AddSource: true,
-				Level:     slog.LevelInfo,
-			},
-		),
-	)
+	options := &slog.HandlerOptions{
+		AddSource:   true,
+		Level:       slog.LevelInfo,
+		ReplaceAttr: redactLogAttr,
+	}
+	if strings.EqualFold(os.Getenv("PICO_DEBUG"), "true") {
+		options.Level = slog.LevelDebug
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stdout, options))
 
 	if withPipe {
-		conn := NewPicoPipeClient()
-		logger = pipeLogger.RegisterReconnectLogger(context.Background(), logger, conn, 100, 10*time.Millisecond)
+		writer := pipe.NewReconnectReadWriteCloser(context.Background(), logger, NewPicoPipeClient(), pipeLogger.ID, pipeLogger.PubCommand, 100, 10*time.Millisecond)
+		logger = slog.New(slog.NewMultiHandler(logger.Handler(), pipeLogHandler(writer)))
 	}
 
 	logger = logger.With("service", space)
@@ -138,6 +140,38 @@ func CreateLogger(space string, withPipe bool) *slog.Logger {
 	return logger
 }
 
+func pipeLogHandler(writer io.Writer) slog.Handler {
+	return slog.NewJSONHandler(writer, &slog.HandlerOptions{
+		AddSource:   true,
+		Level:       slog.LevelInfo,
+		ReplaceAttr: redactLogAttr,
+	})
+}
+
+func redactLogAttr(_ []string, attr slog.Attr) slog.Attr {
+	// The Pipe client logs its key passphrase with its connection settings.
+	if _, ok := attr.Value.Any().(*pipe.SSHClientInfo); ok {
+		return slog.Attr{}
+	}
+	return attr
+}
+
 func LoggerWithUser(logger *slog.Logger, user *db.User) *slog.Logger {
 	return logger.With("user", user.Name, "userId", user.ID)
+}
+
+// LogVisibleTo reports whether a live log belongs in the account's feed.
+func LogVisibleTo(record map[string]any, account *db.User) bool {
+	if account == nil || AnyToBool(record, "hidden") {
+		return false
+	}
+
+	if adminID := AnyToStr(record, "adminId"); adminID != "" {
+		return adminID == account.ID
+	}
+	if admin := AnyToStr(record, "admin"); admin != "" {
+		return admin == account.Name
+	}
+	name, id := AnyToStr(record, "user"), AnyToStr(record, "userId")
+	return (name != "" && name == account.Name) || (id != "" && id == account.ID)
 }

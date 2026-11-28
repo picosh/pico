@@ -52,7 +52,6 @@ func flagCheck(cmd *flag.FlagSet, posArg string, cmdArgs []string) bool {
 
 func Middleware(handler *UploadAssetHandler) pssh.SSHServerMiddleware {
 	dbpool := handler.Cfg.DB
-	log := handler.Cfg.Logger
 	cfg := handler.Cfg
 	store := handler.Cfg.Storage
 
@@ -72,7 +71,7 @@ func Middleware(handler *UploadAssetHandler) pssh.SSHServerMiddleware {
 			opts := Cmd{
 				Session: sesh,
 				Store:   store,
-				Log:     log,
+				Log:     pssh.GetLogger(sesh),
 				Dbpool:  dbpool,
 				Write:   false,
 				Width:   width,
@@ -129,17 +128,10 @@ func Middleware(handler *UploadAssetHandler) pssh.SSHServerMiddleware {
 
 			projectName := strings.TrimSpace(args[1])
 			cmdArgs := args[2:]
-			logArgs, logCmdArgs := args, cmdArgs
-			if cmd == "acl" {
-				// may hold an http-pass or http-basic password
-				logArgs, logCmdArgs = []string{cmd, projectName}, nil
-			}
-			log.Info(
+			opts.Log.Info(
 				"pgs middleware detected command",
-				"args", logArgs,
 				"cmd", cmd,
 				"projectName", projectName,
-				"cmdArgs", logCmdArgs,
 			)
 
 			switch cmd {

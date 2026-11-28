@@ -30,20 +30,21 @@ func LogMiddleware(getLogger GetLoggerInterface, database FindUserInterface) SSH
 
 				user := GetUser(s)
 				if user == nil {
-					_, impersonated := s.Permissions().Extensions["imp_id"]
+					perms := s.Permissions().Extensions
+					adminID := perms["imp_id"]
 
 					var user *db.User
 					var err error
 					var found bool
 
-					if !impersonated {
-						pubKey, ok := s.Permissions().Extensions["pubkey"]
+					if adminID == "" {
+						pubKey, ok := perms["pubkey"]
 						if ok {
 							user, err = database.FindUserByPubkey(pubKey)
 							found = true
 						}
 					} else {
-						userID, ok := s.Permissions().Extensions["user_id"]
+						userID, ok := perms["user_id"]
 						if ok {
 							user, err = database.FindUser(userID)
 							found = true
@@ -52,11 +53,19 @@ func LogMiddleware(getLogger GetLoggerInterface, database FindUserInterface) SSH
 
 					if found {
 						// identity provided by ssh-cert
-						identity := s.Permissions().Extensions["identity"]
+						identity := perms["identity"]
 						if err == nil && user != nil {
+							logName, logID := user.Name, user.ID
+							if adminID != "" {
+								logName, logID = perms["imp_user"], adminID
+								logger = logger.With(
+									"admin", logName, "adminId", logID,
+									"impersonatedUser", user.Name, "impersonatedUserId", user.ID,
+								)
+							}
 							logger = logger.With(
-								"user", user.Name,
-								"userId", user.ID,
+								"user", logName,
+								"userId", logID,
 								"ip", s.RemoteAddr().String(),
 								"identity", identity,
 							)

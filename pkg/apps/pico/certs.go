@@ -309,7 +309,7 @@ func (c *Cmd) certsRevoke(args []string) error {
 		if err != nil {
 			return fmt.Errorf("cannot revoke %s: %w", name, err)
 		}
-		c.Log.Info("revoked certs", "user", c.User.Name, "kind", kind, "value", value, "added", added)
+		c.Log.Info("revoked certs", "kind", kind, "value", value, "added", added)
 		if added {
 			c.output("revoked " + name)
 		} else {
@@ -413,7 +413,7 @@ func (c *Cmd) certsUnrevoke(args []string) error {
 	if !removed {
 		return errMissing
 	}
-	c.Log.Info("unrevoked certs", "user", c.User.Name, "kind", kind, "value", value)
+	c.Log.Info("unrevoked certs", "kind", kind, "value", value)
 	c.output("unrevoked " + name)
 	return nil
 }

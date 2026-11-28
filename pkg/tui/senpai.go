@@ -9,15 +9,5 @@ type SenpaiCmd struct {
 }
 
 func (m *SenpaiCmd) Run() error {
-	pass, err := m.Shared.Dbpool.UpsertToken(m.Shared.User.ID, "pico-chat")
-	if err != nil {
-		return err
-	}
-	app, err := shared.NewSenpaiApp(m.Shared.Session, m.Shared.User.Name, pass)
-	if err != nil {
-		return err
-	}
-	app.Run()
-	app.Close()
-	return nil
+	return shared.RunSenpai(m.Shared.Session, m.Shared.Dbpool, m.Shared.User)
 }

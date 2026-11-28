@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"git.sr.ht/~delthas/senpai"
 	"github.com/containerd/console"
+	"github.com/google/uuid"
+	"github.com/picosh/pico/pkg/db"
 	"github.com/picosh/pico/pkg/pssh"
 	"go.rockorager.dev/vaxis"
 )
@@ -50,6 +53,7 @@ func (v *VConsole) Read(p []byte) (int, error) {
 		select {
 		case v.dataChan <- consoleData{fmt.Appendf(nil, "\x1b[48;%d;%d;%d;%dt", v.currentWindow.Height, v.currentWindow.Width, v.currentWindow.HeightPixels, v.currentWindow.WidthPixels), nil}:
 		case <-v.Session.Context().Done():
+			v.windowMu.Unlock()
 			return
 		}
 		v.windowMu.Unlock()
@@ -199,3 +203,24 @@ func NewSenpaiApp(sesh *pssh.SSHServerConnSession, username, pass string) (*senp
 }
 
 var _ vaxis.Console = (*VConsole)(nil)
+
+func RunSenpai(sesh *pssh.SSHServerConnSession, dbpool db.TokenDB, user *db.User) error {
+	const tokenLifetime = 7 * 24 * time.Hour
+	id, pass, err := dbpool.InsertTemporaryToken(user.ID, "pico-chat-"+uuid.NewString(), time.Now().Add(tokenLifetime))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := dbpool.RemoveToken(id); err != nil {
+			pssh.GetLogger(sesh).Warn("could not remove chat token", "err", err)
+		}
+	}()
+
+	app, err := NewSenpaiApp(sesh, user.Name, pass)
+	if err != nil {
+		return err
+	}
+	defer app.Close()
+	app.Run()
+	return nil
+}

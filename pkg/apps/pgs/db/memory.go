@@ -295,8 +295,8 @@ func (me *MemoryDB) FindTokensByUser(userID string) ([]*db.Token, error) {
 func (me *MemoryDB) InsertToken(userID, name string) (string, error) {
 	return "", fmt.Errorf("not implemented")
 }
-func (me *MemoryDB) UpsertToken(userID, name string) (string, error) {
-	return "", fmt.Errorf("not implemented")
+func (me *MemoryDB) InsertTemporaryToken(userID, name string, expiresAt time.Time) (string, string, error) {
+	return "", "", fmt.Errorf("not implemented")
 }
 func (me *MemoryDB) RemoveToken(tokenID string) error {
 	return fmt.Errorf("not implemented")

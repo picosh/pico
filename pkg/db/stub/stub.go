@@ -172,8 +172,12 @@ func (me *StubDB) InsertToken(userID, name string) (string, error) {
 	return "", errNotImpl
 }
 
-func (me *StubDB) UpsertToken(userID, name string) (string, error) {
-	return "", errNotImpl
+func (me *StubDB) InsertTemporaryToken(userID, name string, expiresAt time.Time) (string, string, error) {
+	return "", "", errNotImpl
+}
+
+func (me *StubDB) InsertPostWithToken(post *db.Post, tokenName string, text func(string) string) error {
+	return errNotImpl
 }
 
 func (me *StubDB) RemoveToken(tokenID string) error {

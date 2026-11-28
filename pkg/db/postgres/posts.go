@@ -114,6 +114,33 @@ func (me *PsqlDB) FindPost(postID string) (*db.Post, error) {
 }
 
 func (me *PsqlDB) InsertPost(post *db.Post) (*db.Post, error) {
+	id, err := insertPost(me.Db, post)
+	if err != nil {
+		return nil, err
+	}
+	return me.FindPost(id)
+}
+
+func (me *PsqlDB) InsertPostWithToken(post *db.Post, tokenName string, text func(string) string) error {
+	tx, err := me.Db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	_, token, err := insertToken(tx, post.UserID, tokenName, nil)
+	if err != nil {
+		return err
+	}
+	feed := *post
+	feed.Text = text(token)
+	if _, err := insertPost(tx, &feed); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertPost(conn queryRower, post *db.Post) (string, error) {
 	var id string
 	query := `
 	INSERT INTO posts
@@ -121,7 +148,7 @@ func (me *PsqlDB) InsertPost(post *db.Post) (*db.Post, error) {
 		file_size, mime_type, shasum, data, expires_at, updated_at)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	RETURNING id`
-	err := me.Db.QueryRow(
+	err := conn.QueryRow(
 		query,
 		post.UserID,
 		post.Filename,
@@ -139,11 +166,7 @@ func (me *PsqlDB) InsertPost(post *db.Post) (*db.Post, error) {
 		post.ExpiresAt,
 		post.UpdatedAt,
 	).Scan(&id)
-	if err != nil {
-		return nil, err
-	}
-
-	return me.FindPost(id)
+	return id, err
 }
 
 func (me *PsqlDB) UpdatePost(post *db.Post) (*db.Post, error) {

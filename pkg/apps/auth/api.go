@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/picosh/pico/pkg/db"
 	"github.com/picosh/pico/pkg/db/postgres"
 	picoMetrics "github.com/picosh/pico/pkg/metrics"
@@ -112,7 +113,7 @@ type oauth2Introspection struct {
 func introspectHandler(apiConfig *ApiConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := r.FormValue("token")
-		apiConfig.Cfg.Logger.Info("introspect token", "token", token)
+		apiConfig.Cfg.Logger.Info("introspect token")
 
 		user, err := apiConfig.Dbpool.FindUserByToken(token)
 		if err != nil {
@@ -154,7 +155,6 @@ func authorizeHandler(apiConfig *ApiConfig) http.HandlerFunc {
 			"authorize handler",
 			"responseType", responseType,
 			"clientID", clientID,
-			"redirectURI", redirectURI,
 			"scope", scope,
 		)
 
@@ -193,11 +193,7 @@ func redirectHandler(apiConfig *ApiConfig) http.HandlerFunc {
 		redirectURI := r.FormValue("redirect_uri")
 		responseType := r.FormValue("response_type")
 
-		apiConfig.Cfg.Logger.Info("redirect handler",
-			"token", token,
-			"redirectURI", redirectURI,
-			"responseType", responseType,
-		)
+		apiConfig.Cfg.Logger.Info("redirect handler", "responseType", responseType)
 
 		if token == "" || redirectURI == "" || responseType != "code" {
 			http.Error(w, "bad request", http.StatusBadRequest)
@@ -212,7 +208,7 @@ func redirectHandler(apiConfig *ApiConfig) http.HandlerFunc {
 
 		// The redirect carries the user's API token.
 		if url.Scheme != "https" || !slices.Contains(apiConfig.Cfg.RedirectHosts, url.Hostname()) {
-			apiConfig.Cfg.Logger.Error("redirect uri not allowed", "redirectURI", redirectURI)
+			apiConfig.Cfg.Logger.Error("redirect uri not allowed", "host", url.Hostname())
 			http.Error(w, "redirect_uri not allowed", http.StatusBadRequest)
 			return
 		}
@@ -233,15 +229,9 @@ type oauth2Token struct {
 func tokenHandler(apiConfig *ApiConfig) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := r.FormValue("code")
-		redirectURI := r.FormValue("redirect_uri")
 		grantType := r.FormValue("grant_type")
 
-		apiConfig.Cfg.Logger.Info(
-			"handle token",
-			"token", token,
-			"redirectURI", redirectURI,
-			"grantType", grantType,
-		)
+		apiConfig.Cfg.Logger.Info("handle token", "grantType", grantType)
 
 		_, err := apiConfig.Dbpool.FindUserByToken(token)
 		if err != nil {
@@ -460,7 +450,6 @@ func rssHandler(apiConfig *ApiConfig) http.HandlerFunc {
 			apiConfig.Cfg.Logger.Error(
 				"could not find user for token",
 				"err", err.Error(),
-				"token", apiToken,
 			)
 			http.Error(w, "invalid token", http.StatusNotFound)
 			return
@@ -707,28 +696,22 @@ func AddPlusFeedForUser(dbpool db.DB, userID, email string) error {
 		return nil
 	}
 
-	token, err := dbpool.UpsertToken(userID, "pico-rss")
-	if err != nil {
-		return err
-	}
-
-	href := fmt.Sprintf("https://auth.pico.sh/rss/%s", token)
-	text := fmt.Sprintf(`=: email %s
-=: cron */10 * * * *
-=: inline_content true
-=> %s
-=> https://blog.pico.sh/rss`, email, href)
 	now := time.Now()
-	_, err = dbpool.InsertPost(&db.Post{
+	post := &db.Post{
 		UserID:    userID,
-		Text:      text,
 		Space:     "feeds",
 		Slug:      "pico-plus",
 		Filename:  "pico-plus",
 		PublishAt: &now,
 		UpdatedAt: &now,
+	}
+	return dbpool.InsertPostWithToken(post, "pico-rss-"+uuid.NewString(), func(token string) string {
+		return fmt.Sprintf(`=: email %s
+=: cron */10 * * * *
+=: inline_content true
+=> https://auth.pico.sh/rss/%s
+=> https://blog.pico.sh/rss`, email, token)
 	})
-	return err
 }
 
 // URL shortener for our pico+ URL.

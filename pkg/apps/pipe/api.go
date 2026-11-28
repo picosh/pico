@@ -68,10 +68,9 @@ func (web *webRouter) handleSub(pubsub bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		logger := web.cfg.Logger
 
-		clientInfo := shared.NewPicoPipeClient()
 		topic := webTopic(r)
 
-		logger.Info("sub", "topic", topic, "info", clientInfo, "pubsub", pubsub)
+		logger.Info("sub", "topic", topic, "pubsub", pubsub)
 
 		params := "-p"
 		if r.URL.Query().Get("persist") == "true" {
@@ -79,14 +78,14 @@ func (web *webRouter) handleSub(pubsub bool) http.HandlerFunc {
 		}
 
 		if accessList := r.URL.Query().Get("access"); accessList != "" {
-			logger.Info("adding access list", "topic", topic, "info", clientInfo, "access", accessList)
+			logger.Info("adding access list", "topic", topic, "access", accessList)
 			cleanList := cleanRegex.ReplaceAllString(accessList, "")
 			params += fmt.Sprintf(" -a=%s", cleanList)
 		}
 
 		p, err := web.conn.run(r.Context(), fmt.Sprintf("sub %s %s", params, topic))
 		if err != nil {
-			logger.Error("sub error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("sub error", "topic", topic, "err", err.Error())
 			http.Error(w, "server error", http.StatusInternalServerError)
 			return
 		}
@@ -106,7 +105,7 @@ func (web *webRouter) handleSub(pubsub bool) http.HandlerFunc {
 
 		_, err = io.Copy(writeFlusher{w, http.NewResponseController(w)}, p)
 		if err != nil {
-			logger.Error("sub copy error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("sub copy error", "topic", topic, "err", err.Error())
 			return
 		}
 	}
@@ -116,10 +115,9 @@ func (web *webRouter) handlePub(pubsub bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		logger := web.cfg.Logger
 
-		clientInfo := shared.NewPicoPipeClient()
 		topic := webTopic(r)
 
-		logger.Info("pub", "topic", topic, "info", clientInfo)
+		logger.Info("pub", "topic", topic)
 
 		params := "-p"
 		if pubsub {
@@ -127,7 +125,7 @@ func (web *webRouter) handlePub(pubsub bool) http.HandlerFunc {
 		}
 
 		if accessList := r.URL.Query().Get("access"); accessList != "" {
-			logger.Info("adding access list", "topic", topic, "info", clientInfo, "access", accessList)
+			logger.Info("adding access list", "topic", topic, "access", accessList)
 			cleanList := cleanRegex.ReplaceAllString(accessList, "")
 			params += fmt.Sprintf(" -a=%s", cleanList)
 		}
@@ -142,7 +140,7 @@ func (web *webRouter) handlePub(pubsub bool) http.HandlerFunc {
 
 		nFirst, err := reader.Read(first)
 		if err != nil && !errors.Is(err, io.EOF) {
-			logger.Error("pub peek error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("pub peek error", "topic", topic, "err", err.Error())
 			http.Error(w, "server error", http.StatusInternalServerError)
 			return
 		}
@@ -153,7 +151,7 @@ func (web *webRouter) handlePub(pubsub bool) http.HandlerFunc {
 
 		p, err := web.conn.run(r.Context(), fmt.Sprintf("pub %s %s", params, topic))
 		if err != nil {
-			logger.Error("pub error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("pub error", "topic", topic, "err", err.Error())
 			http.Error(w, "server error", http.StatusInternalServerError)
 			return
 		}
@@ -196,7 +194,7 @@ func (web *webRouter) handlePub(pubsub bool) http.HandlerFunc {
 		wg.Wait()
 
 		if scanErr != nil {
-			logger.Error("pub scan error", "topic", topic, "info", clientInfo, "err", scanErr.Error())
+			logger.Error("pub scan error", "topic", topic, "err", scanErr.Error())
 
 			msg := "server error"
 			if scanStatus == http.StatusUnauthorized {
@@ -214,14 +212,14 @@ func (web *webRouter) handlePub(pubsub bool) http.HandlerFunc {
 
 		_, err = p.Write(messageToWrite)
 		if err != nil {
-			logger.Error("pub write error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("pub write error", "topic", topic, "err", err.Error())
 			http.Error(w, "server error", http.StatusInternalServerError)
 			return
 		}
 
 		_, err = io.Copy(p, reader)
 		if err != nil {
-			logger.Error("pub copy error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("pub copy error", "topic", topic, "err", err.Error())
 			http.Error(w, "server error", http.StatusInternalServerError)
 			return
 		}
@@ -231,7 +229,7 @@ func (web *webRouter) handlePub(pubsub bool) http.HandlerFunc {
 		_ = p.CloseWrite()
 		var missing *ssh.ExitMissingError
 		if err := p.Wait(); err != nil && !errors.As(err, &missing) {
-			logger.Error("pub exit error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("pub exit error", "topic", topic, "err", err.Error())
 			http.Error(w, "server error", http.StatusInternalServerError)
 			return
 		}
@@ -257,10 +255,9 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 			_ = c.Close()
 		}()
 
-		clientInfo := shared.NewPicoPipeClient()
 		topic := webTopic(r)
 
-		logger.Info("pipe", "topic", topic, "info", clientInfo)
+		logger.Info("pipe", "topic", topic)
 
 		params := "-p -c"
 		if r.URL.Query().Get("status") == "true" {
@@ -277,7 +274,7 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 		}
 
 		if accessList := r.URL.Query().Get("access"); accessList != "" {
-			logger.Info("adding access list", "topic", topic, "info", clientInfo, "access", accessList)
+			logger.Info("adding access list", "topic", topic, "access", accessList)
 			cleanList := cleanRegex.ReplaceAllString(accessList, "")
 			params += fmt.Sprintf(" -a=%s", cleanList)
 		}
@@ -286,7 +283,7 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 
 		p, err := web.conn.run(r.Context(), fmt.Sprintf("pipe %s %s", params, topic))
 		if err != nil {
-			logger.Error("pipe error", "topic", topic, "info", clientInfo, "err", err.Error())
+			logger.Error("pipe error", "topic", topic, "err", err.Error())
 			_ = c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "server error"), time.Now().Add(time.Second))
 			return
 		}
@@ -329,13 +326,13 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 			for {
 				_, message, err := c.ReadMessage()
 				if err != nil {
-					logger.Error("pipe read error", "topic", topic, "info", clientInfo, "err", err.Error())
+					logger.Error("pipe read error", "topic", topic, "err", err.Error())
 					break
 				}
 
 				_, err = p.Write(message)
 				if err != nil {
-					logger.Error("pipe write error", "topic", topic, "info", clientInfo, "err", err.Error())
+					logger.Error("pipe write error", "topic", topic, "err", err.Error())
 					break
 				}
 			}
@@ -355,7 +352,7 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 			for {
 				n, err := p.Read(buf)
 				if err != nil {
-					logger.Error("pipe read error", "topic", topic, "info", clientInfo, "err", err.Error())
+					logger.Error("pipe read error", "topic", topic, "err", err.Error())
 					break
 				}
 
@@ -386,7 +383,7 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 						}
 						err = c.WriteMessage(messageType, messageToSend)
 						if err != nil {
-							logger.Error("pipe write error", "topic", topic, "info", clientInfo, "err", err.Error())
+							logger.Error("pipe write error", "topic", topic, "err", err.Error())
 							break
 						}
 
@@ -397,7 +394,7 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 					// otherwise grow without bound, and maybe the start of the
 					// next prefix.
 					if tooLarge || len(messageBuffer) > maxPrefixMessage+len(prefix) {
-						logger.Error("pipe message too large", "topic", topic, "info", clientInfo, "size", len(messageBuffer))
+						logger.Error("pipe message too large", "topic", topic, "size", len(messageBuffer))
 						break
 					}
 				} else {
@@ -405,7 +402,7 @@ func (web *webRouter) handlePipe() http.HandlerFunc {
 					if len(messageBuffer) > 0 {
 						err = c.WriteMessage(messageType, messageBuffer)
 						if err != nil {
-							logger.Error("pipe write error", "topic", topic, "info", clientInfo, "err", err.Error())
+							logger.Error("pipe write error", "topic", topic, "err", err.Error())
 							break
 						}
 						messageBuffer = nil
@@ -426,7 +423,6 @@ func rssHandler(cfg *Config, dbpool DB) http.HandlerFunc {
 			cfg.Logger.Error(
 				"could not find user for token",
 				"err", err.Error(),
-				"token", apiToken,
 			)
 			http.Error(w, "invalid token", http.StatusNotFound)
 			return
@@ -437,7 +433,6 @@ func rssHandler(cfg *Config, dbpool DB) http.HandlerFunc {
 			cfg.Logger.Error(
 				"error generating monitor rss feed",
 				"err", err,
-				"token", apiToken,
 			)
 			http.Error(w, "error generating monitor rss feed", http.StatusInternalServerError)
 			return
@@ -448,7 +443,6 @@ func rssHandler(cfg *Config, dbpool DB) http.HandlerFunc {
 			cfg.Logger.Error(
 				"error with rss response writer",
 				"err", err,
-				"token", apiToken,
 			)
 			http.Error(w, "error generating monitor rss feederror with rss response writer", http.StatusInternalServerError)
 			return
@@ -512,7 +506,7 @@ func StartApiServer() {
 
 	info := shared.NewPicoPipeClient()
 
-	pingClient, err := pipe.NewClient(context.Background(), logger.With("info", info), info)
+	pingClient, err := pipe.NewClient(context.Background(), logger, info)
 	if err != nil {
 		panic(err)
 	}

@@ -138,7 +138,6 @@ func (c *Cmd) RmProjectAssets(projectName string) error {
 		intent := fmt.Sprintf("deleted (%s)", file.Name())
 		c.Log.Info(
 			"attempting to delete file",
-			"user", c.User.Name,
 			"bucket", bucket.Name,
 			"filename", file.Name(),
 		)
@@ -333,7 +332,7 @@ func (c *Cmd) ls() error {
 }
 
 func (c *Cmd) unlink(projectName string) error {
-	c.Log.Info("user running `unlink` command", "user", c.User.Name, "project", projectName)
+	c.Log.Info("user running `unlink` command", "project", projectName)
 	project, err := c.Dbpool.FindProjectByName(c.User.ID, projectName)
 	if err != nil {
 		return errors.Join(err, fmt.Errorf("project (%s) does not exit", projectName))
@@ -380,7 +379,7 @@ func (c *Cmd) fzf(projectName string) error {
 }
 
 func (c *Cmd) link(projectName, linkTo string) error {
-	c.Log.Info("user running `link` command", "user", c.User.Name, "project", projectName, "link", linkTo)
+	c.Log.Info("user running `link` command", "project", projectName, "link", linkTo)
 
 	if projectName == linkTo {
 		return fmt.Errorf("cannot link (%s) to itself, use `unlink` instead", projectName)
@@ -400,13 +399,13 @@ func (c *Cmd) link(projectName, linkTo string) error {
 	projectID := ""
 	if err == nil {
 		projectID = project.ID
-		c.Log.Info("user already has project, updating", "user", c.User.Name, "project", projectName)
+		c.Log.Info("user already has project, updating", "project", projectName)
 		err = c.Dbpool.LinkToProject(c.User.ID, project.ID, projectDir, c.Write)
 		if err != nil {
 			return err
 		}
 	} else {
-		c.Log.Info("user has no project record, creating", "user", c.User.Name, "project", projectName)
+		c.Log.Info("user has no project record, creating", "project", projectName)
 		if !c.Write {
 			out := fmt.Sprintf("(%s) cannot create a new project without `--write` permission, aborting", projectName)
 			c.output(out)
@@ -419,7 +418,7 @@ func (c *Cmd) link(projectName, linkTo string) error {
 		projectID = id
 	}
 
-	c.Log.Info("user linking", "user", c.User.Name, "project", projectName, "projectDir", projectDir)
+	c.Log.Info("user linking", "project", projectName, "projectDir", projectDir)
 	err = c.Dbpool.LinkToProject(c.User.ID, projectID, projectDir, c.Write)
 	if err != nil {
 		return err
@@ -461,7 +460,7 @@ func (c *Cmd) depends(projectName string) error {
 // delete all the projects and associated assets matching prefix
 // but keep the latest N records.
 func (c *Cmd) prune(prefix string, keepNumLatest int) error {
-	c.Log.Info("user running `clean` command", "user", c.User.Name, "prefix", prefix)
+	c.Log.Info("user running `clean` command", "prefix", prefix)
 	c.output(fmt.Sprintf("searching for projects that match prefix (%s) and are not linked to other projects", prefix))
 
 	// The prefix goes into an ILIKE pattern, so only project name characters
@@ -545,7 +544,7 @@ func (c *Cmd) prune(prefix string, keepNumLatest int) error {
 }
 
 func (c *Cmd) rm(projectName string) error {
-	c.Log.Info("user running `rm` command", "user", c.User.Name, "project", projectName)
+	c.Log.Info("user running `rm` command", "project", projectName)
 
 	project, err := c.Dbpool.FindProjectByName(c.User.ID, projectName)
 	if err == nil {
@@ -587,7 +586,6 @@ func (c *Cmd) acl(projectName, aclType string, acls []string) error {
 	}
 	c.Log.Info(
 		"user running `acl` command",
-		"user", c.User.Name,
 		"project", projectName,
 		"actType", aclType,
 		"acls", acl.DisplayData(),
@@ -622,7 +620,6 @@ func (c *Cmd) acl(projectName, aclType string, acls []string) error {
 func (c *Cmd) cache(projectName string) error {
 	c.Log.Info(
 		"user running `cache` command",
-		"user", c.User.Name,
 		"project", projectName,
 	)
 
@@ -640,10 +637,7 @@ func (c *Cmd) cacheAll() error {
 		return fmt.Errorf("must be admin to use this command")
 	}
 
-	c.Log.Info(
-		"admin running `cache-all` command",
-		"user", c.User.Name,
-	)
+	c.Log.Info("admin running `cache-all` command")
 	c.output("clearing http cache for all sites")
 	if c.Write {
 		return purgeAllCache(c.Cfg, c.Cfg.Pubsub)

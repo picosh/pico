@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/picosh/pico/pkg/db"
@@ -18,6 +19,7 @@ type TokensPage struct {
 	list   list.Dynamic
 
 	tokens        []*db.Token
+	showExpired   bool
 	err           error
 	pendingDelete *db.Token
 }
@@ -33,21 +35,44 @@ func NewTokensPage(shrd *SharedModel) *TokensPage {
 type FetchTokens struct{}
 
 func (m *TokensPage) Footer() []Shortcut {
+	toggleExpired := "show expired"
+	if m.showExpired {
+		toggleExpired = "hide expired"
+	}
 	return []Shortcut{
 		{Shortcut: "j/k", Text: "choose"},
 		{Shortcut: "x", Text: "delete"},
 		{Shortcut: "c", Text: "create"},
+		{Shortcut: "e", Text: toggleExpired},
 	}
 }
 
-func (m *TokensPage) fetchTokens() error {
+func tokenExpired(token *db.Token, now time.Time) bool {
+	return token.ExpiresAt != nil && !token.ExpiresAt.IsZero() && !token.ExpiresAt.After(now)
+}
+
+func (m *TokensPage) fetchTokens(showExpired bool) error {
 	tokens, err := m.shared.Dbpool.FindTokensByUser(m.shared.User.ID)
 	if err != nil {
 		return err
-
 	}
+	if !showExpired {
+		now := time.Now()
+		tokens = slices.DeleteFunc(slices.Clone(tokens), func(token *db.Token) bool {
+			return tokenExpired(token, now)
+		})
+	}
+	oldCursor := m.list.Cursor()
+	cursor := min(oldCursor, uint(max(0, len(tokens)-1)))
+	if oldCursor < uint(len(m.tokens)) {
+		id := m.tokens[oldCursor].ID
+		if index := slices.IndexFunc(tokens, func(token *db.Token) bool { return token.ID == id }); index >= 0 {
+			cursor = uint(index)
+		}
+	}
+	m.showExpired = showExpired
 	m.tokens = tokens
-	m.list.SetCursor(min(m.list.Cursor(), uint(max(0, len(tokens)-1))))
+	m.list.SetCursor(cursor)
 	return nil
 }
 
@@ -55,7 +80,7 @@ func (m *TokensPage) HandleEvent(ev vaxis.Event, phase vxfw.EventPhase) (vxfw.Co
 	switch msg := ev.(type) {
 	case PageIn:
 		m.pendingDelete = nil
-		m.err = m.fetchTokens()
+		m.err = m.fetchTokens(m.showExpired)
 		return vxfw.FocusWidgetCmd(&m.list), nil
 	case PageOut:
 		m.pendingDelete = nil
@@ -65,6 +90,11 @@ func (m *TokensPage) HandleEvent(ev vaxis.Event, phase vxfw.EventPhase) (vxfw.Co
 		}
 		if msg.Matches('c') {
 			m.shared.App.PostEvent(Navigate{To: "add-token"})
+		}
+		if msg.Matches('e') {
+			m.pendingDelete = nil
+			m.err = m.fetchTokens(!m.showExpired)
+			return vxfw.RedrawCmd{}, nil
 		}
 		if msg.Matches('x') {
 			if int(m.list.Cursor()) < len(m.tokens) {
@@ -81,7 +111,7 @@ func (m *TokensPage) HandleEvent(ev vaxis.Event, phase vxfw.EventPhase) (vxfw.Co
 					m.err = err
 					return vxfw.RedrawCmd{}, nil
 				}
-				m.err = m.fetchTokens()
+				m.err = m.fetchTokens(m.showExpired)
 				return vxfw.RedrawCmd{}, nil
 			}
 		}
@@ -106,12 +136,22 @@ func (m *TokensPage) getWidget(i uint, cursor uint) vxfw.Widget {
 	}
 
 	token := m.tokens[i]
+	expirationLabel, expiration := "Expires: ", "Never"
+	if token.ExpiresAt != nil && !token.ExpiresAt.IsZero() {
+		expiration = token.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
+		if tokenExpired(token, time.Now()) {
+			expirationLabel = "Expired: "
+		}
+	}
 	txt := richtext.New([]vaxis.Segment{
 		{Text: "Name: ", Style: style},
 		{Text: token.Name + "\n"},
 
 		{Text: "Created: ", Style: style},
-		{Text: token.CreatedAt.Format(time.DateOnly)},
+		{Text: token.CreatedAt.Format(time.DateOnly) + "\n"},
+
+		{Text: expirationLabel, Style: style},
+		{Text: expiration},
 	})
 
 	return txt

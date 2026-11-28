@@ -266,7 +266,7 @@ func (r *SshAuthHandler) PubkeyAuthHandler(conn ssh.ConnMetadata, key ssh.Public
 	}
 
 	// impersonation
-	var impID string
+	var impID, impUser string
 	usr := conn.User()
 	if strings.HasPrefix(usr, adminPrefix) {
 		ff, err := r.DB.FindFeature(user.ID, "admin")
@@ -275,6 +275,7 @@ func (r *SshAuthHandler) PubkeyAuthHandler(conn ssh.ConnMetadata, key ssh.Public
 			impersonatedUser, err := r.DB.FindUserByName(impersonate)
 			if err == nil {
 				impID = user.ID
+				impUser = user.Name
 				user = impersonatedUser
 			}
 		}
@@ -301,6 +302,7 @@ func (r *SshAuthHandler) PubkeyAuthHandler(conn ssh.ConnMetadata, key ssh.Public
 
 	if impID != "" {
 		perms.Extensions["imp_id"] = impID
+		perms.Extensions["imp_user"] = impUser
 	}
 
 	return perms, nil

@@ -218,6 +218,7 @@ migrate:
 	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261110_unique_invite_recipient.sql
 	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261116_hash_http_pass_passwords.sql
 	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261124_add_cert_revocations.sql
+	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -v ON_ERROR_STOP=1 -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261128_hash_api_tokens.sql
 .PHONY: migrate
 
 latest:

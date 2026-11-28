@@ -19,6 +19,10 @@ type RowScanner interface {
 	Scan(dest ...any) error
 }
 
+type queryRower interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
 func NewDB(databaseUrl string, logger *slog.Logger) *PsqlDB {
 	var err error
 	d := &PsqlDB{

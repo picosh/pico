@@ -1,6 +1,9 @@
 package postgres
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"os"
@@ -268,25 +271,96 @@ func TestInsertToken(t *testing.T) {
 	if token == "" {
 		t.Error("expected token string, got empty")
 	}
+	hash := sha256.Sum256([]byte(token))
+	var stored []byte
+	if err := testDB.Db.Get(&stored, "SELECT token_hash FROM tokens WHERE user_id = $1", user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stored, hash[:]) {
+		t.Fatal("lookup table must store the token digest")
+	}
+	if _, err := testDB.FindUserByToken(hex.EncodeToString(stored)); err == nil {
+		t.Fatal("the stored digest must not authenticate")
+	}
 }
 
-func TestUpsertToken(t *testing.T) {
+func TestInsertTemporaryToken(t *testing.T) {
 	cleanupTestData(t)
 
-	user, _ := testDB.RegisterUser("upserttokenowner", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI upserttokenowner", "comment", "")
+	user, _ := testDB.RegisterUser("chattokenowner", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI chattokenowner", "comment", "")
 
-	token1, err := testDB.UpsertToken(user.ID, "upsert-token")
+	expiresAt := time.Now().Add(time.Hour).Truncate(time.Second).In(time.FixedZone("fixture", -8*60*60))
+	id, token, err := testDB.InsertTemporaryToken(user.ID, "chat-session", expiresAt)
 	if err != nil {
-		t.Fatalf("first UpsertToken failed: %v", err)
+		t.Fatal(err)
+	}
+	if _, err := testDB.FindUserByToken(token); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := testDB.FindTokensByUser(user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tokens) != 1 || !tokens[0].ExpiresAt.Equal(expiresAt) {
+		t.Fatal("the listed token should expire at the instant supplied on creation")
+	}
+	_, expired, err := testDB.InsertTemporaryToken(user.ID, "expired-session", time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.FindUserByToken(expired); err == nil {
+		t.Fatal("expired session token authenticated")
+	}
+	if err := testDB.RemoveToken(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.FindUserByToken(token); err == nil {
+		t.Fatal("revoked session token authenticated")
+	}
+}
+
+func TestHashTokenMigration(t *testing.T) {
+	cleanupTestData(t)
+
+	migration, err := os.ReadFile("../../../sql/migrations/20261128_hash_api_tokens.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	conn, err := testDB.Db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE tokens (
+		token varchar(256) NOT NULL UNIQUE DEFAULT uuid_generate_v4(),
+		expires_at timestamp NOT NULL DEFAULT '2100-01-01 00:00:00'
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = conn.ExecContext(ctx, "ROLLBACK; DROP TABLE pg_temp.tokens; RESET TIME ZONE") }()
+	if _, err := conn.ExecContext(ctx, "SET TIME ZONE 'Pacific/Honolulu'"); err != nil {
+		t.Fatal(err)
 	}
 
-	token2, err := testDB.UpsertToken(user.ID, "upsert-token")
-	if err != nil {
-		t.Fatalf("second UpsertToken failed: %v", err)
+	const legacyToken = "8138ef1a-a5e6-4e59-8a11-e43b46dd12df"
+	if _, err := conn.ExecContext(ctx, "INSERT INTO tokens (token, expires_at) VALUES ($1, '2030-01-01 12:00:00')", legacyToken); err != nil {
+		t.Fatal(err)
 	}
-
-	if token1 != token2 {
-		t.Errorf("expected same token, got different: %s vs %s", token1, token2)
+	if _, err := conn.ExecContext(ctx, string(migration)); err != nil {
+		t.Fatal(err)
+	}
+	var hash []byte
+	var expiresAt time.Time
+	if err := conn.QueryRowContext(ctx, "SELECT token_hash, expires_at FROM tokens").Scan(&hash, &expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256([]byte(legacyToken))
+	if !bytes.Equal(hash, want[:]) {
+		t.Fatal("the migrated token must match its original credential")
+	}
+	if wantExpiry := time.Date(2030, 1, 1, 22, 0, 0, 0, time.UTC); !expiresAt.Equal(wantExpiry) {
+		t.Fatalf("migration changed the expiration instant: got %s, want %s", expiresAt, wantExpiry)
 	}
 }
 
@@ -327,7 +401,7 @@ func TestFindUserByToken_Expired(t *testing.T) {
 	user, _ := testDB.RegisterUser("expiredtokenowner", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI expiredtokenowner", "comment", "")
 	token, _ := testDB.InsertToken(user.ID, "expired-token")
 
-	_, err := testDB.Db.Exec("UPDATE tokens SET expires_at = NOW() - INTERVAL '1 day' WHERE token = $1", token)
+	_, err := testDB.Db.Exec("UPDATE tokens SET expires_at = NOW() - INTERVAL '1 day' WHERE user_id = $1", user.ID)
 	if err != nil {
 		t.Fatalf("failed to expire token: %v", err)
 	}
@@ -335,6 +409,42 @@ func TestFindUserByToken_Expired(t *testing.T) {
 	_, err = testDB.FindUserByToken(token)
 	if err == nil {
 		t.Error("expected error for expired token, got nil")
+	}
+}
+
+func TestInsertPostWithToken(t *testing.T) {
+	cleanupTestData(t)
+
+	user, err := testDB.RegisterUser("rssowner", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI rssowner", "comment", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	post := &db.Post{UserID: user.ID, Space: "feeds", Filename: "pico-plus", Slug: "pico-plus", PublishAt: &now, UpdatedAt: &now}
+	var issued string
+	feedText := func(token string) string {
+		issued = token
+		return "=> https://auth.pico.sh/rss/" + token
+	}
+	if err := testDB.InsertPostWithToken(post, "rss-token", feedText); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDB.FindUserByToken(issued); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := testDB.FindPostWithFilename(post.Filename, user.ID, post.Space)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Text != "=> https://auth.pico.sh/rss/"+issued {
+		t.Fatal("saved subscription is missing the issued token")
+	}
+
+	if err := testDB.InsertPostWithToken(post, "second-rss-token", feedText); err == nil {
+		t.Fatal("duplicate subscription unexpectedly succeeded")
+	}
+	if _, err := testDB.FindUserByToken(issued); err == nil {
+		t.Fatal("failed subscription left a usable token")
 	}
 }
 

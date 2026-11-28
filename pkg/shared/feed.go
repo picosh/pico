@@ -71,14 +71,6 @@ func PicoPlusExpirationFeed(expiration time.Time, txt string, plusLink string) s
 }
 
 func UserFeed(me db.DB, user *db.User, token string) (*feeds.Feed, error) {
-	var err error
-	if token == "" {
-		token, err = me.UpsertToken(user.ID, "pico-rss")
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	href := fmt.Sprintf("https://auth.pico.sh/rss/%s", token)
 
 	feed := &feeds.Feed{

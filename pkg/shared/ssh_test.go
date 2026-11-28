@@ -331,6 +331,14 @@ func TestPubkeyAuthHandlerImpersonation(t *testing.T) {
 				t.Errorf("%s %s: user_id %q imp_id %q, want %q %q", tt.name, service,
 					perms.Extensions["user_id"], perms.Extensions["imp_id"], tt.wantID, tt.impID)
 			}
+			if tt.impID != "" {
+				if perms.Extensions["imp_user"] != root.Name {
+					t.Errorf("%s %s: imp_user = %q, want %q", tt.name, service, perms.Extensions["imp_user"], root.Name)
+				}
+				if row := fdb.logs[len(fdb.logs)-1]; row.UserID != tt.impID {
+					t.Errorf("%s %s: access log belongs to %q, want %q", tt.name, service, row.UserID, tt.impID)
+				}
+			}
 		}
 	}
 }

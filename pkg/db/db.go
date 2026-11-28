@@ -333,7 +333,6 @@ type Token struct {
 	ID        string     `json:"id" db:"id"`
 	UserID    string     `json:"user_id" db:"user_id"`
 	Name      string     `json:"name" db:"name"`
-	Token     string     `json:"token" db:"token"`
 	CreatedAt *time.Time `json:"created_at" db:"created_at"`
 	ExpiresAt *time.Time `json:"expires_at" db:"expires_at"`
 }
@@ -687,7 +686,7 @@ type TokenDB interface {
 	FindUserByToken(token string) (*User, error)
 	FindTokensByUser(userID string) ([]*Token, error)
 	InsertToken(userID, name string) (string, error)
-	UpsertToken(userID, name string) (string, error)
+	InsertTemporaryToken(userID, name string, expiresAt time.Time) (id, token string, err error)
 	RemoveToken(tokenID string) error
 }
 
@@ -700,6 +699,7 @@ type PostDB interface {
 	FindPostWithSlug(slug string, userID string, space string) (*Post, error)
 	FindPost(postID string) (*Post, error)
 	InsertPost(post *Post) (*Post, error)
+	InsertPostWithToken(post *Post, tokenName string, text func(token string) string) error
 	UpdatePost(post *Post) (*Post, error)
 	// RenamePost moves cur to next's filename, with the slug, title,
 	// description, publish date, hidden flag, expiry, mime type, tags and

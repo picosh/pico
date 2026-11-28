@@ -141,7 +141,7 @@ func (c *Cmd) accessLogs(_ context.Context) error {
 
 func (c *Cmd) logs(ctx context.Context) error {
 	conn := shared.NewPicoPipeClient()
-	stdoutPipe, err := pipeLogger.ReadLogs(ctx, c.Log, conn)
+	stdoutPipe, err := pipeLogger.ReadLogs(ctx, slog.New(slog.DiscardHandler), conn)
 
 	if err != nil {
 		return err
@@ -169,28 +169,24 @@ func (c *Cmd) logs(ctx context.Context) error {
 
 	scanner := bufio.NewScanner(stdoutPipe)
 	scanner.Buffer(make([]byte, 32*1024), 32*1024)
+	logger := c.Log.With("hidden", true)
 	for scanner.Scan() {
 		line := scanner.Text()
 		parsedData := map[string]any{}
 
 		err := json.Unmarshal([]byte(line), &parsedData)
 		if err != nil {
-			c.Log.Error("json unmarshal", "err", err, "line", line, "hidden", true)
+			logger.Error("json unmarshal", "err", err)
 			continue
 		}
 
-		user := shared.AnyToStr(parsedData, "user")
-		userId := shared.AnyToStr(parsedData, "userId")
-
-		hidden := shared.AnyToBool(parsedData, "hidden")
-
-		if !hidden && (user == c.User.Name || userId == c.User.ID) {
+		if shared.LogVisibleTo(parsedData, c.User) {
 			select {
 			case logChan <- line:
 			case <-ctx.Done():
 				return nil
 			default:
-				c.Log.Error("logChan is full, dropping log", "log", line)
+				logger.Error("log channel is full, dropping log")
 				continue
 			}
 		}
@@ -206,7 +202,6 @@ type CliHandler struct {
 
 func Middleware(handler *CliHandler) pssh.SSHServerMiddleware {
 	dbpool := handler.DBPool
-	log := handler.Logger
 
 	return func(next pssh.SSHServerHandler) pssh.SSHServerHandler {
 		return func(sesh *pssh.SSHServerConnSession) error {
@@ -242,31 +237,23 @@ func Middleware(handler *CliHandler) pssh.SSHServerMiddleware {
 
 				if !db.HasFeature(dbpool, user.ID, "plus") && !db.HasFeature(dbpool, user.ID, "bouncer") {
 					err := fmt.Errorf("chat requires pico+ or bouncer access")
-					handler.Logger.Error("chat access denied", "user", user.Name)
+					pssh.GetLogger(sesh).Error("chat access denied")
 					sesh.Fatal(err)
 					return err
 				}
 
-				pass, err := dbpool.UpsertToken(user.ID, "pico-chat")
-				if err != nil {
+				if err := shared.RunSenpai(sesh, dbpool, user); err != nil {
 					sesh.Fatal(err)
 					return err
 				}
-				app, err := shared.NewSenpaiApp(sesh, user.Name, pass)
-				if err != nil {
-					sesh.Fatal(err)
-					return err
-				}
-				app.Run()
-				app.Close()
-				return err
+				return nil
 			}
 
 			opts := Cmd{
 				Session:    sesh,
 				SshSession: sesh,
 				User:       user,
-				Log:        log,
+				Log:        pssh.GetLogger(sesh),
 				Dbpool:     dbpool,
 				Write:      false,
 				Scopes:     shared.SessionScopes(sesh),
@@ -284,6 +271,7 @@ func Middleware(handler *CliHandler) pssh.SSHServerMiddleware {
 					opts.user()
 					return nil
 				case "logs":
+					opts.Log = handler.Logger
 					err = opts.logs(sesh.Context())
 					if err != nil {
 						sesh.Fatal(err)

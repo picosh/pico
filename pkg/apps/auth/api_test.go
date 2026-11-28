@@ -604,8 +604,10 @@ func (a *AuthDb) FindPostsByUser(pager *db.Pager, userID, space string) (*db.Pag
 	}, nil
 }
 
-func (a *AuthDb) UpsertToken(string, string) (string, error) {
-	return "123", nil
+func (a *AuthDb) InsertPostWithToken(post *db.Post, _ string, text func(string) string) error {
+	post.Text = text("123")
+	_, err := a.InsertPost(post)
+	return err
 }
 
 func NewAuthDb(logger *slog.Logger) *AuthDb {

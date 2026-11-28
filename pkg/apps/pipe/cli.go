@@ -128,10 +128,8 @@ func Middleware(handler *CliHandler) pssh.SSHServerMiddleware {
 
 			logger.Info(
 				"pubsub middleware detected command",
-				"args", args,
 				"cmd", cmd,
 				"topic", topic,
-				"cmdArgs", cmdArgs,
 			)
 
 			clientID := fmt.Sprintf(

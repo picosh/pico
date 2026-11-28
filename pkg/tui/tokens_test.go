@@ -3,12 +3,14 @@ package tui
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/picosh/pico/pkg/db"
 	"go.rockorager.dev/vaxis"
 	"go.rockorager.dev/vaxis/vxfw"
+	"go.rockorager.dev/vaxis/vxfw/richtext"
 )
 
 type tokenTestDB struct {
@@ -93,5 +95,62 @@ func TestTokenDeleteKeepsOriginalTarget(t *testing.T) {
 	_, _ = page.HandleEvent(vaxis.Key{Keycode: 'y'}, vxfw.BubblePhase)
 	if len(pool.deleted) != 1 {
 		t.Fatal("deletion remained armed after leaving the page")
+	}
+}
+
+func TestTokensPageFiltersExpiredTokens(t *testing.T) {
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	pool := &tokenTestDB{tokens: []*db.Token{
+		{ID: "expired", Name: "expired", CreatedAt: &now, ExpiresAt: &past},
+		{ID: "active", Name: "active", CreatedAt: &now, ExpiresAt: &future},
+	}}
+	page := NewTokensPage(&SharedModel{Dbpool: pool, User: &db.User{ID: "fixture"}})
+	press := func(key rune) {
+		t.Helper()
+		if _, err := page.HandleEvent(vaxis.Key{Keycode: key}, vxfw.BubblePhase); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkRow := func(index uint, want string) {
+		t.Helper()
+		row := page.getWidget(index, index).(*richtext.RichText)
+		var content strings.Builder
+		for _, segment := range row.Content {
+			content.WriteString(segment.Text)
+		}
+		if !strings.HasSuffix(content.String(), want) {
+			t.Fatalf("row = %q, want expiration %q", content.String(), want)
+		}
+	}
+
+	_, _ = page.HandleEvent(PageIn{}, vxfw.TargetPhase)
+	if len(page.tokens) != 1 || page.tokens[0].ID != "active" {
+		t.Fatal("the token list should open with only the active token")
+	}
+	checkRow(0, "Expires: "+future.UTC().Format("2006-01-02 15:04 UTC"))
+
+	press('e')
+	if len(page.tokens) != 2 || page.tokens[0].ID != "expired" {
+		t.Fatal("showing expired tokens should restore the expired token")
+	}
+	if page.list.Cursor() != 1 {
+		t.Fatal("showing expired tokens should keep the active token selected")
+	}
+	checkRow(0, "Expired: "+past.UTC().Format("2006-01-02 15:04 UTC"))
+
+	page.list.SetCursor(0)
+	press('x')
+	press('e')
+	press('y')
+	if len(pool.deleted) != 0 || page.pendingDelete != nil || len(page.tokens) != 1 {
+		t.Fatal("hiding expired tokens should clear any pending deletion")
+	}
+	press('e')
+	page.list.SetCursor(0)
+	press('x')
+	press('y')
+	if !slices.Equal(pool.deleted, []string{"expired"}) || len(page.tokens) != 1 {
+		t.Fatal("an expired token should be deletable while it is visible")
 	}
 }

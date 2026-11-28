@@ -9,6 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	_ "github.com/lib/pq"
 	"github.com/picosh/pico/pkg/db"
+	"github.com/picosh/pico/pkg/db/postgres"
 	"github.com/picosh/pico/pkg/shared"
 )
 
@@ -349,16 +350,7 @@ func (me *PgsPsqlDB) RemoveFormEntriesByUserAndName(userID, name string) error {
 }
 
 func (me *PgsPsqlDB) FindUserByToken(token string) (*db.User, error) {
-	user := &db.User{}
-	err := me.Db.Get(user, `
-	SELECT app_users.id, app_users.name, app_users.created_at
-	FROM app_users
-	LEFT JOIN tokens ON tokens.user_id = app_users.id
-	WHERE tokens.token = $1 AND tokens.expires_at > NOW()`, token)
-	if err != nil {
-		return nil, err
-	}
-	return user, nil
+	return postgres.FindUserByToken(me.Db, token)
 }
 
 func (me *PgsPsqlDB) FindTokensByUser(userID string) ([]*db.Token, error) {
@@ -367,8 +359,8 @@ func (me *PgsPsqlDB) FindTokensByUser(userID string) ([]*db.Token, error) {
 func (me *PgsPsqlDB) InsertToken(userID, name string) (string, error) {
 	return "", fmt.Errorf("not implemented")
 }
-func (me *PgsPsqlDB) UpsertToken(userID, name string) (string, error) {
-	return "", fmt.Errorf("not implemented")
+func (me *PgsPsqlDB) InsertTemporaryToken(userID, name string, expiresAt time.Time) (string, string, error) {
+	return "", "", fmt.Errorf("not implemented")
 }
 func (me *PgsPsqlDB) RemoveToken(tokenID string) error {
 	return fmt.Errorf("not implemented")

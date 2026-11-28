@@ -340,10 +340,9 @@ func ShellHandler(req *ssh.Request, sesh *SSHServerConnSession) (bool, func()) {
 		command = payload.Value
 		cmdSlice, _ := commaSplitter.Split(command, splitter.StripQuotes)
 		sesh.SetValue("command", cmdSlice)
-	}
-
-	if !utf8.ValidString(command) {
-		command = base64.StdEncoding.EncodeToString([]byte(command))
+		if req.Type == "exec" {
+			sesh.Logger.DebugContext(sesh.Context(), "SSH command arguments", "args", cmdSlice)
+		}
 	}
 
 	return true, func() {
@@ -451,7 +450,7 @@ func (sc *SSHServerConn) Handle(chans <-chan ssh.NewChannel, reqs <-chan *ssh.Re
 				return nil
 			}
 
-			sc.Logger.Info("new channel", "type", newChan.ChannelType(), "extraData", newChan.ExtraData())
+			sc.Logger.Info("new channel", "type", newChan.ChannelType())
 			chanFunc := sc.SSHServer.Config.ChannelMiddleware[newChan.ChannelType()]
 			if chanFunc == nil {
 				sc.Logger.Info("no channel middleware for type", "type", newChan.ChannelType())
@@ -476,7 +475,7 @@ func (sc *SSHServerConn) Handle(chans <-chan ssh.NewChannel, reqs <-chan *ssh.Re
 			if !ok {
 				return nil
 			}
-			sc.Logger.Info("new request", "type", req.Type, "wantReply", req.WantReply, "payload", req.Payload)
+			sc.Logger.Info("new request", "type", req.Type, "wantReply", req.WantReply)
 			var replyOK bool
 			var payload []byte
 			if h := sc.SSHServer.Config.globalRequestHandler(req.Type); h != nil {
@@ -858,7 +857,7 @@ func handleSessionChannel(newChan ssh.NewChannel, sc *SSHServerConn) error {
 				return nil
 			}
 
-			sc.Logger.Info("new session request", "type", req.Type, "wantReply", req.WantReply, "payload", req.Payload)
+			sc.Logger.Info("new session request", "type", req.Type, "wantReply", req.WantReply)
 			if !sesh.handleRequest(req) {
 				return nil
 			}
@@ -869,10 +868,15 @@ func handleSessionChannel(newChan ssh.NewChannel, sc *SSHServerConn) error {
 // sessionCommand is the subcommand alone, since arguments would add a series
 // for every distinct command line.
 func sessionCommand(command string) string {
-	if fields := strings.Fields(command); len(fields) > 0 {
-		return fields[0]
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return ""
 	}
-	return command
+	name := fields[0]
+	if !utf8.ValidString(name) {
+		return base64.StdEncoding.EncodeToString([]byte(name))
+	}
+	return name
 }
 
 // sessionUser is the name the auth handler confirmed, or "" without one.
