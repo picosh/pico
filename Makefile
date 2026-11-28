@@ -6,6 +6,7 @@ DB_CONTAINER?=pico-postgres-1
 DOCKER_TAG?=$(shell git log --format="%H" -n 1)
 DOCKER_PLATFORM?=linux/amd64,linux/arm64
 DOCKER_CMD?=docker
+MIGRATION_PSQL = $(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -v ON_ERROR_STOP=1 -U $(PGUSER) -d $(PGDATABASE)
 DOCKER_BUILDX_BUILD?=$(DOCKER_CMD) buildx build --push --platform $(DOCKER_PLATFORM) -t
 DOCKER_BAKE?=TAGS=$(DOCKER_TAG) $(DOCKER_CMD) buildx bake -f docker-bake.hcl --push --set "*.platform=$(DOCKER_PLATFORM)"
 WRITE?=0
@@ -171,58 +172,58 @@ teardown:
 .PHONY: teardown
 
 migrate:
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220310_init.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220422_add_desc_to_user_and_post.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220426_add_index_for_filename.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220427_username_to_lower.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220523_timestamp_with_tz.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220721_analytics.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220722_post_hidden.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220727_post_change_post_contraints.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220730_post_change_filename_to_slug.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220801_add_post_tags.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220811_add_data_to_post.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20220811_add_feature.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20221108_add_expires_at_to_posts.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20221112_add_feeds_space.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20230310_add_aliases_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20230326_add_feed_items.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20230707_add_projects_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20230921_add_tokens_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20240120_add_payment_history.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20240221_add_project_acl.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20240311_add_public_key_name.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20240324_add_analytics_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20240819_add_projects_blocked.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20241028_add_analytics_indexes.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20241114_add_namespace_to_analytics.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20241125_add_content_type_to_analytics.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20241202_add_more_idx_analytics.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20250319_add_tuns_event_logs_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20250320_add_tunnel_id_to_tuns_event_logs_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20250410_add_index_analytics_visits_host_list.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20250418_add_project_post_idx_analytics.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20251217_add_access_logs_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20251226_add_pipe_monitoring.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20260116_add_analytics_filter_indexes.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20260305_add_forms_table.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20260503_add_analytics_summary_tables.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20260504_add_analytics_summary_indexes.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20260716_block_signups.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20260925_add_invites.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261010_add_pastes_invite_feature.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261025_add_access_logs_user_created_idx.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261025_add_is_mobile_to_analytics.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261025_add_lookup_indexes.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261025_drop_unused_analytics_indexes.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261110_unique_invite_recipient.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261116_hash_http_pass_passwords.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261124_add_cert_revocations.sql
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -v ON_ERROR_STOP=1 -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261128_hash_api_tokens.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220310_init.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220422_add_desc_to_user_and_post.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220426_add_index_for_filename.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220427_username_to_lower.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220523_timestamp_with_tz.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220721_analytics.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220722_post_hidden.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220727_post_change_post_contraints.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220730_post_change_filename_to_slug.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220801_add_post_tags.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220811_add_data_to_post.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20220811_add_feature.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20221108_add_expires_at_to_posts.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20221112_add_feeds_space.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20230310_add_aliases_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20230326_add_feed_items.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20230707_add_projects_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20230921_add_tokens_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20240120_add_payment_history.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20240221_add_project_acl.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20240311_add_public_key_name.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20240324_add_analytics_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20240819_add_projects_blocked.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20241028_add_analytics_indexes.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20241114_add_namespace_to_analytics.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20241125_add_content_type_to_analytics.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20241202_add_more_idx_analytics.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20250319_add_tuns_event_logs_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20250320_add_tunnel_id_to_tuns_event_logs_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20250410_add_index_analytics_visits_host_list.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20250418_add_project_post_idx_analytics.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20251217_add_access_logs_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20251226_add_pipe_monitoring.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20260116_add_analytics_filter_indexes.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20260305_add_forms_table.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20260503_add_analytics_summary_tables.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20260504_add_analytics_summary_indexes.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20260716_block_signups.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20260925_add_invites.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261010_add_pastes_invite_feature.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261025_add_access_logs_user_created_idx.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261025_add_is_mobile_to_analytics.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261025_add_lookup_indexes.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261025_drop_unused_analytics_indexes.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261110_unique_invite_recipient.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261116_hash_http_pass_passwords.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261124_add_cert_revocations.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261128_hash_api_tokens.sql
 .PHONY: migrate
 
 latest:
-	$(DOCKER_CMD) exec -i $(DB_CONTAINER) psql -U $(PGUSER) -d $(PGDATABASE) < ./sql/migrations/20261124_add_cert_revocations.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261128_hash_api_tokens.sql
 .PHONY: latest
 
 psql:
