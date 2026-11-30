@@ -1,109 +1,27 @@
-# pico.sh
+<h1>
+<p align="center">
+  <svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path class="logo" d="M107.301 39C111.645 46.5241 113.954 55.0503 113.999 63.7382C114.045 72.4262 111.826 80.9761 107.561 88.5452C103.296 96.1144 97.1319 102.442 89.677 106.903C82.222 111.365 73.7332 113.807 65.047 113.989C56.3608 114.171 47.7772 112.086 40.1419 107.941C32.5067 103.795 26.0835 97.7316 21.5053 90.3476C16.9271 82.9637 14.3519 74.5142 14.0336 65.832C13.7152 57.1497 15.6647 48.5344 19.6899 40.835L64 64L107.301 39Z" stroke="#414558" stroke-width="12"></path>
+  </svg>
+  <br>pico.sh
+</h1>
+<p align="center">
+  The ultimate `ssh` powered services for developers
+  <br />
+  <a href="https://pico.sh">[docs]</a>
+  ·
+  <a href="https://pico.sh/getting-started">[get started]</a>
+</p>
 
-The ultimate `ssh` powered services for developers
-
-> [!IMPORTANT]\
-> Read our docs at [pico.sh](https://pico.sh).
-
-Publish and prototype with the tools already in your $PATH: scp, rsync, sftp, and ssh. Stay in your shell.
+Publish and prototype with the tools already in your `$PATH`: `scp`, `rsync`, `sftp`, and `ssh`. Stay in your shell.
 
 Read our design principles: https://blog.pico.sh/rfc-001-radical-experimentation
 
-- [pages](https://pico.sh/pgs): A static site hosting platform using `ssh` for site deployments. `ssh`.
-- [tuns](https://pico.sh/tuns): https/wss/tcp tunnels to localhost using only
-- [pipe](https://pipe.pico.sh): Authenticated `*nix` pipes over `ssh`
-- [prose](https://pico.sh/prose): A blog platform using `ssh` for content
-  management.
-- [feeds](https://pico.sh/feeds): An RSS email notification service using `ssh`.
-- [pastes](https://pico.sh/pastes): Upload code snippets using rsync, scp, and
-  sftp.
+Here is a short-list of the services we run. Most of them either require an invite or subscribe to [pico+](https://pico.sh/plus):
 
-## Deploy a site with a single command
-
-Upload your static site to us:
-
-```bash
-rsync -rv ./public/ pgs.sh:/mysite/
-```
-
-Now your site is available with TLS handled for you:
-https://{user}-mysite.pgs.sh We also automatically handle TLS for your custom
-domains!
-
-## Access localhost using https
-
-If you have a local webserver on localhost:8000, activate an `ssh` tunnel to us:
-
-```bash
-ssh -R dev:80:localhost:8000 tuns.sh
-```
-
-Now your local dev server is availble on the web: https://dev.tuns.sh
-
-## Authenticated *nix pipes over ssh
-
-Have one terminal listen for an event and another terminal send the event:
-
-```bash
-# term 1
-ssh pipe.pico.sh sub mytopic
-# term 2
-echo "Hello world!" | ssh pipe.pico.sh pub mytopic
-```
-
-The `sub` will receive "Hello world!"
-
-## Publish blog articles with a single command
-
-Create your first post, (e.g. `hello-world.md`):
-
-```md
-# hello world!
-
-This is my first blog post.
-
-Cya!
-```
-
-Upload the post to us:
-
-```bash
-scp hello-world.md prose.sh:/
-```
-
-Congrats! You just published a blog article, accessible here:
-https://{user}.prose.sh/hello-world
-
-## Easily share code snippets
-
-Pipe some stdout to us:
-
-```bash
-git diff | ssh pastes.sh changes.patch
-```
-
-And instantly share your code snippets: https://{user}.pastes.sh/changes.patch
-
-## Receive email notifications for your favorite rss feeds
-
-Create a blogs.txt file:
-
-```
-=: email rss@myemail.com
-=: cron 0 13 * * *
-https://blog.pico.sh/rss
-https://bower.sh/rss
-```
-
-Then upload it to us:
-
-```bash
-scp blogs.txt feeds.pico.sh:/
-```
-
-After the daily interval has been reached, you will receive an email with your
-feeds!
-
-## Ready to join?
-
-https://pico.sh/getting-started
+- [picd](https://cd.pico.sh): push to deploy on a docker compose paas
+- [pages](https://pico.sh/pgs): deploy static sites with rsync
+- [tuns](https://pico.sh/tuns): host public web services on localhost using ssh
+- [pipe](https://pipe.pico.sh): pubsub without the infrastructure: stream data between machines using ssh
+- [prose](https://pico.sh/prose): publish your blog with markdown and rsync
+- [patchbin](https://pr.pico.sh): pastebin for patches, supercharged for git collaboration
