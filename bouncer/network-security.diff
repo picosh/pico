@@ -1,8 +1,9 @@
 diff --git a/server.go b/server.go
+index 129bff4..7fd0db6 100644
 --- a/server.go
 +++ b/server.go
-@@ -9,12 +9,10 @@
- 	"mime"
+@@ -8,12 +8,10 @@ import (
+ 	"log"
  	"net"
  	"net/http"
 -	"net/netip"
@@ -14,24 +15,24 @@ diff --git a/server.go b/server.go
  	"time"
  
  	"github.com/SherClockHolmes/webpush-go"
-@@ -27,6 +25,7 @@
- 	"codeberg.org/emersion/soju/database"
+@@ -28,6 +26,7 @@ import (
  	"codeberg.org/emersion/soju/fileupload"
  	"codeberg.org/emersion/soju/identd"
+ 	"codeberg.org/emersion/soju/msgstore"
 +	"codeberg.org/emersion/soju/netguard"
  )
  
  var (
-@@ -47,8 +46,6 @@
- )
+@@ -49,8 +48,6 @@ var (
  
  var errWebPushSubscriptionExpired = fmt.Errorf("Web Push subscription expired")
--
--var errWebPushToInternalIP = fmt.Errorf("cannot connect to internal IP address")
  
+-var errWebPushToInternalIP = fmt.Errorf("cannot connect to internal IP address")
+-
  var webPushHTTPClient webpush.HTTPClient = buildWebPushHTTPClient()
  
-@@ -807,40 +804,28 @@
+ type Logger interface {
+@@ -855,48 +852,28 @@ func (s *Server) deleteExpiredMessages(ctx context.Context) error {
  }
  
  func buildWebPushHTTPClient() *http.Client {
@@ -46,7 +47,7 @@ diff --git a/server.go b/server.go
 -			if err != nil {
 -				return err
 -			}
--			if parsedIP.IsLoopback() || parsedIP.IsMulticast() || parsedIP.IsPrivate() {
+-			if isInternalIP(parsedIP) {
 -				return errWebPushToInternalIP
 -			}
 -			return nil
@@ -71,6 +72,14 @@ diff --git a/server.go b/server.go
  	}
  }
  
+-func isInternalIP(ip netip.Addr) bool {
+-	return ip.IsLoopback() || // localhost, e.g. 127.0.0.1 and ::1
+-		ip.IsUnspecified() || // 0.0.0.0 and ::0 redirect to localhost on Linux
+-		ip.IsMulticast() ||
+-		ip.IsPrivate() || // e.g. 192.168.0.1
+-		ip.IsLinkLocalUnicast() // e.g. 169.254.169.254
+-}
+-
  type userAgentHTTPTransport struct {
  	userAgent string
 -	transport http.Transport
@@ -83,9 +92,10 @@ diff --git a/server.go b/server.go
  	return ua.transport.RoundTrip(req)
  }
 diff --git a/upstream.go b/upstream.go
+index a0f689b..9bf23c0 100644
 --- a/upstream.go
 +++ b/upstream.go
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,7 @@ import (
  	"gopkg.in/irc.v4"
  
  	"codeberg.org/emersion/soju/database"
@@ -93,7 +103,7 @@ diff --git a/upstream.go b/upstream.go
  	"codeberg.org/emersion/soju/xirc"
  )
  
-@@ -377,7 +378,7 @@
+@@ -382,7 +383,7 @@ func connectToUpstream(ctx context.Context, network *network) (*upstreamConn, er
  }
  
  func dialTCP(ctx context.Context, user *user, addr string) (net.Conn, error) {

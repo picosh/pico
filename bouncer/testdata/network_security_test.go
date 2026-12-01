@@ -61,7 +61,9 @@ func TestPicoUpstreamKeepsSourceAddressSupport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.SetConfig(&Config{UpstreamUserIPs: []*net.IPNet{source}})
+	cfg := &Config{}
+	cfg.UpstreamUserIPs = []*net.IPNet{source}
+	srv.SetConfig(cfg)
 	u := &user{srv: srv}
 	conn, err := dialTCP(context.Background(), u, "127.0.0.1:6667")
 	if err == nil {
