@@ -73,7 +73,7 @@ func (me *PsqlDB) visitUnique(opts *db.SummaryOpts) ([]*db.VisitInterval, error)
 
 // visitUniqueFromSummary reads unique visitor counts from analytics_monthly_visits for historical data.
 func (me *PsqlDB) visitUniqueFromSummary(opts *db.SummaryOpts) ([]*db.VisitInterval, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -121,7 +121,7 @@ func (me *PsqlDB) visitUniqueFromSummary(opts *db.SummaryOpts) ([]*db.VisitInter
 // visitUniqueFromRaw reads unique visitor counts from analytics_visits for the previous and current months.
 // This covers the gap between the last aggregated month and the current month.
 func (me *PsqlDB) visitUniqueFromRaw(opts *db.SummaryOpts) ([]*db.VisitInterval, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -305,7 +305,7 @@ func (me *PsqlDB) visitReferer(opts *db.SummaryOpts) ([]*db.VisitUrl, error) {
 
 // visitRefererFromSummary reads top referers from analytics_monthly_top_referers for historical data.
 func (me *PsqlDB) visitRefererFromSummary(opts *db.SummaryOpts) ([]*db.VisitUrl, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -351,7 +351,7 @@ func (me *PsqlDB) visitRefererFromSummary(opts *db.SummaryOpts) ([]*db.VisitUrl,
 
 // visitRefererFromRaw reads top referers from analytics_visits for the previous and current months.
 func (me *PsqlDB) visitRefererFromRaw(opts *db.SummaryOpts) ([]*db.VisitUrl, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -420,7 +420,7 @@ func (me *PsqlDB) visitUrl(opts *db.SummaryOpts) ([]*db.VisitUrl, error) {
 
 // visitUrlFromSummary reads top URLs from analytics_monthly_top_urls for historical data.
 func (me *PsqlDB) visitUrlFromSummary(opts *db.SummaryOpts) ([]*db.VisitUrl, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -466,7 +466,7 @@ func (me *PsqlDB) visitUrlFromSummary(opts *db.SummaryOpts) ([]*db.VisitUrl, err
 
 // visitUrlFromRaw reads top URLs from analytics_visits for the previous and current months.
 func (me *PsqlDB) visitUrlFromRaw(opts *db.SummaryOpts) ([]*db.VisitUrl, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -540,7 +540,7 @@ func (me *PsqlDB) VisitUrlNotFound(opts *db.SummaryOpts) ([]*db.VisitUrl, error)
 
 // visitUrlNotFoundFromSummary reads top 404 URLs from analytics_monthly_top_urls for historical data.
 func (me *PsqlDB) visitUrlNotFoundFromSummary(opts *db.SummaryOpts, limit int) ([]*db.VisitUrl, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -587,7 +587,7 @@ func (me *PsqlDB) visitUrlNotFoundFromSummary(opts *db.SummaryOpts, limit int) (
 
 // visitUrlNotFoundFromRaw reads top 404 URLs from analytics_visits for the previous and current months.
 func (me *PsqlDB) visitUrlNotFoundFromRaw(opts *db.SummaryOpts, limit int) ([]*db.VisitUrl, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	previousMonthStart := currentMonthStart.AddDate(0, -1, 0)
 
@@ -679,7 +679,7 @@ func (me *PsqlDB) visitHostFromSummary(opts *db.SummaryOpts) ([]*db.VisitUrl, er
 
 // visitHostFromRaw reads hosts from analytics_visits for the current month that aren't in summary.
 func (me *PsqlDB) visitHostFromRaw(opts *db.SummaryOpts) ([]*db.VisitUrl, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	currentMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 
 	rows, err := me.Db.Queryx(`

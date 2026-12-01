@@ -16,7 +16,7 @@ func inviteTestUser(t *testing.T, name string, plus bool) *db.User {
 		t.Fatal(err)
 	}
 	if plus {
-		if _, err := testDB.InsertFeature(user.ID, "plus", time.Now().Add(time.Hour)); err != nil {
+		if _, err := testDB.InsertFeature(user.ID, "plus", time.Now().UTC().Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 	}
