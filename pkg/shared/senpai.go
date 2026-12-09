@@ -3,6 +3,7 @@ package shared
 import (
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -184,6 +185,9 @@ func NewVConsole(sesh *pssh.SSHServerConnSession) (*VConsole, error) {
 	return vty, nil
 }
 
+// senpaiAddr is the IRC bouncer chat connects to.
+var senpaiAddr = "irc.pico.sh:6697"
+
 func NewSenpaiApp(sesh *pssh.SSHServerConnSession, username, pass string) (*senpai.App, error) {
 	vty, err := NewVConsole(sesh)
 	if err != nil {
@@ -193,7 +197,7 @@ func NewSenpaiApp(sesh *pssh.SSHServerConnSession, username, pass string) (*senp
 
 	senpaiCfg := senpai.Defaults()
 	senpaiCfg.TLS = true
-	senpaiCfg.Addr = "irc.pico.sh:6697"
+	senpaiCfg.Addr = senpaiAddr
 	senpaiCfg.Nick = username
 	senpaiCfg.Password = &pass
 	senpaiCfg.WithConsole = vty
@@ -220,7 +224,29 @@ func RunSenpai(sesh *pssh.SSHServerConnSession, dbpool db.TokenDB, user *db.User
 	if err != nil {
 		return err
 	}
-	defer app.Close()
+	// senpai only stops on /quit or Close, and vaxis doesn't report a client
+	// that hangs up, so close it when the session ends the way senpai's own
+	// SIGHUP handler does.
+	var closeOnce sync.Once
+	closeApp := func() { closeOnce.Do(app.Close) }
+	defer closeApp()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		// Close runs alongside senpai's event loop, and a panic here would
+		// take down every session on the server.
+		defer func() {
+			if r := recover(); r != nil {
+				pssh.GetLogger(sesh).Error("senpai close panic", "err", r, "stack", string(debug.Stack()))
+			}
+		}()
+		select {
+		case <-sesh.Context().Done():
+			closeApp()
+		case <-done:
+		}
+	}()
+
 	app.Run()
 	return nil
 }

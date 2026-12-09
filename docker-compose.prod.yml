@@ -44,7 +44,7 @@ services:
       IMGPROXY_ALLOW_LOOPBACK_SOURCE_ADDRESSES: "false"
       IMGPROXY_ALLOW_LINK_LOCAL_SOURCE_ADDRESSES: "false"
     volumes:
-      - ./data/storage:/storage
+      - ./data/storage:/storage:rslave
     networks:
       prose:
       pgs:
@@ -186,7 +186,7 @@ services:
       - .env.prod
     volumes:
       - ./data/prose-ssh/data:/app/ssh_data
-      - ./data/storage:/storage
+      - ./data/storage:/storage:rslave
     logging: *default-logging
   prose-ssh:
     networks:
@@ -197,7 +197,7 @@ services:
       - .env.prod
     volumes:
       - ./data/prose-ssh/data:/app/ssh_data
-      - ./data/storage:/storage
+      - ./data/storage:/storage:rslave
     ports:
       - "${PROSE_SSH_V4:-22}:2222"
       - "${PROSE_SSH_V6:-[::1]:22}:2222"
@@ -243,8 +243,13 @@ services:
           - web
     env_file:
       - .env.prod
+    environment:
+      PGS_CACHE_MAX_ITEMS: "70000"
+      PGS_CACHE_TTL: "168h"
+      PGS_CACHE_MAX_BODY_SIZE: "5242880"
+      GOMEMLIMIT: "2560MiB"
     volumes:
-      - ./data/storage:/storage
+      - ./data/storage:/storage:rslave
       - ./data/pgs-ssh/data:/app/ssh_data
     deploy:
       resources:
@@ -259,6 +264,11 @@ services:
           - web
     env_file:
       - .env.prod
+    environment:
+      PGS_CACHE_MAX_ITEMS: "70000"
+      PGS_CACHE_TTL: "168h"
+      PGS_CACHE_MAX_BODY_SIZE: "5242880"
+      GOMEMLIMIT: "2560MiB"
     volumes:
       - ./data/pgs-ssh/data:/app/ssh_data
     deploy:
@@ -274,7 +284,7 @@ services:
     env_file:
       - .env.prod
     volumes:
-      - ./data/storage:/storage
+      - ./data/storage:/storage:rslave
       - ./data/pgs-ssh/data:/app/ssh_data
       - ./data/tmp:/tmp
     ports:
@@ -364,11 +374,17 @@ services:
           - ssh
     env_file:
       - .env.prod
+    environment:
+      GOMEMLIMIT: "850MiB"
     volumes:
       - ./data/pico-ssh/data:/app/ssh_data
     ports:
       - "${PICO_SSH_V4:-22}:2222"
       - "${PICO_SSH_V6:-[::1]:22}:2222"
+    deploy:
+      resources:
+        limits:
+          memory: 1g
     logging: *default-logging
 
 networks:

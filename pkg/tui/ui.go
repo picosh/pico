@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"time"
 
 	pgsdb "github.com/picosh/pico/pkg/apps/pgs/db"
 	"github.com/picosh/pico/pkg/db"
@@ -44,6 +45,9 @@ type SharedModel struct {
 type Navigate struct{ To string }
 type PageIn struct{}
 type PageOut struct{}
+
+// sessionClosed quits the TUI once its SSH session ends.
+type sessionClosed struct{}
 
 var fuschia = vaxis.HexColor(0xEE6FF8)
 var cream = vaxis.HexColor(0xFFFDF5)
@@ -90,6 +94,8 @@ type App struct {
 
 func (app *App) CaptureEvent(ev vaxis.Event) (vxfw.Command, error) {
 	switch msg := ev.(type) {
+	case sessionClosed:
+		return vxfw.QuitCmd{}, nil
 	case SitesLoaded, SiteStatsLoaded, AccessLogsLoaded:
 		// Results can arrive before the focus path reflects navigation.
 		if page, ok := app.GetCurPage().(vxfw.EventHandler); ok {
@@ -402,6 +408,32 @@ func NewTui(opts vaxis.Options, shrd *SharedModel) error {
 		shared: shrd,
 		pages:  pages,
 	}
+
+	// PostEvent has a value receiver, so calling it on app races with Run's
+	// writes to app. The copy shares app's event queue.
+	poster := *app
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-shrd.Session.Context().Done():
+		case <-done:
+			return
+		}
+		// vaxis stops reading input when the client goes away without telling
+		// the app, and PostEvent drops events when its queue is full, so keep
+		// posting until Run returns.
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			poster.PostEvent(sessionClosed{})
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+		}
+	}()
 
 	return app.Run(root)
 }
