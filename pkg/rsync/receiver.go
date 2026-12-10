@@ -27,6 +27,28 @@ type recvEvent struct {
 type destination struct {
 	dir    string
 	single bool // the transfer is one file written to dir itself
+	// basisDirs are the --link-dest directories, resolved against dir, in
+	// the order the client named them.
+	basisDirs []string
+}
+
+// baseDir is the directory a relative --link-dest is relative to: the
+// destination directory, which for a single file written to a name of its own
+// is the directory that holds it.
+func (d destination) baseDir() string {
+	if d.single {
+		return path.Dir(d.dir)
+	}
+	return d.dir
+}
+
+// relName is the name a file has below baseDir, which is the name a basis
+// directory would hold it under.
+func (d destination) relName(f *fileEntry) string {
+	if d.single {
+		return path.Base(d.dir)
+	}
+	return f.name()
 }
 
 func (d destination) path(f *fileEntry) string {
@@ -68,6 +90,11 @@ func (s *session) runReceiver(args []string) error {
 	if s.protectRoot && s.opts.deleteMode && dest.dir == "" {
 		return s.fatal(exitFileSelect, errors.New("ERROR: --delete needs a destination folder, not the root (e.g. host:/project-name/)"))
 	}
+	dest.basisDirs, err = s.resolveBasisDirs(dest.baseDir())
+	if err != nil {
+		return s.fatal(exitSyntax, err)
+	}
+	dest.basisDirs = s.existingDirs(dest.basisDirs)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -179,6 +206,79 @@ func (s *session) resolveDestination(files []*fileEntry, base, destArg string) (
 		return destination{dir: dir}, nil
 	}
 	return destination{dir: dir, single: true}, nil
+}
+
+// resolveBasisDirs is where the --link-dest directories of this transfer
+// are: the caller's rule where Config.BasisDirs gave one, else rsync's own.
+// Whoever answered, every directory is normalized and one that climbs out of
+// the root refuses the transfer -- what is below the root is not ours to
+// read, whatever a rule made of the path.
+func (s *session) resolveBasisDirs(dest string) ([]string, error) {
+	if len(s.opts.basisDirs) == 0 {
+		return nil, nil
+	}
+	resolve := basisDirsAsRsync
+	if s.basisDirs != nil {
+		resolve = s.basisDirs
+	}
+	dirs, err := resolve(s.opts.altDestOpt, s.opts.basisDirs, dest)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		clean, err := cleanSourcePath(dir)
+		if err != nil {
+			return nil, fmt.Errorf("%s %q: %w", s.opts.altDestOpt, dir, err)
+		}
+		out = append(out, clean)
+	}
+	return out, nil
+}
+
+// basisDirsAsRsync is rsync's own rule for where a basis directory is: a
+// relative one is relative to the destination directory and an absolute one
+// to the root of the transfer, which here is the root of the storage. A
+// directory that does not exist is no error: it simply holds nothing to
+// link to.
+func basisDirsAsRsync(opt string, dirs []string, dest string) ([]string, error) {
+	out := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		joined := path.Join(dest, dir)
+		if strings.HasPrefix(dir, "/") {
+			joined = strings.TrimLeft(dir, "/")
+		}
+		// cleanSourcePath drops "..", which here must refuse instead: a
+		// relative basis directory is meant to climb out of the destination,
+		// and one that climbs too far must not land somewhere else.
+		cleaned := path.Clean(joined)
+		if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+			return nil, fmt.Errorf("%s %q escapes the transfer root", opt, dir)
+		}
+		if cleaned == "." {
+			cleaned = ""
+		}
+		out = append(out, cleaned)
+	}
+	return out, nil
+}
+
+// existingDirs are the basis directories that are there, as rsync's
+// check_alt_basis_dirs keeps: a release to link against that nobody uploaded
+// holds nothing to link, which is not worth failing a transfer over. The
+// client is told, once, and every file is then sent as it would be without
+// the option.
+func (s *session) existingDirs(dirs []string) []string {
+	out := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		st, err := s.fs.Stat(dir)
+		if dir != "" && (err != nil || !st.IsDir) {
+			s.warning("rsync: %s arg does not exist: /%s", s.opts.altDestOpt, dir)
+			continue
+		}
+		out = append(out, dir)
+	}
+	return out
 }
 
 // generator decides what the client has to send and sends the signatures
@@ -380,6 +480,21 @@ func (g *generator) recvGenerator(ndx int32, f *fileEntry, redo bool) error {
 		}
 	}
 
+	// basis is what we read as the delta basis, the destination's own copy
+	// unless a --link-dest directory holds a better one.
+	basis := target
+	if !exists && !redo && len(g.dest.basisDirs) > 0 {
+		cand, candInfo, match := g.tryDests(f)
+		if match == basisSame && g.copyBasis(target, cand, f) {
+			return nil
+		}
+		if match != basisNone {
+			basis = cand
+			st = candInfo
+			exists = true
+		}
+	}
+
 	// Build the signature of our copy before announcing the file, so a
 	// failure to read it can fall back to sending the whole file.
 	var head sumHead
@@ -389,12 +504,17 @@ func (g *generator) recvGenerator(ndx int32, f *fileEntry, redo bool) error {
 		if redo {
 			csumLength = sumLength
 		}
-		head, sums, err = g.signature(target, csumLength)
+		head, sums, err = g.signature(basis, csumLength)
 		if err != nil {
-			s.send(msgError, fmt.Sprintf("rsync: [generator] failed to read %q, continuing: %v\n", "/"+target, err))
+			s.send(msgError, fmt.Sprintf("rsync: [generator] failed to read %q, continuing: %v\n", "/"+basis, err))
 			exists = false
 			head, sums = sumHead{}, nil
 		}
+	}
+	if basis != target && head.count > 0 {
+		// The receiver rebuilds the file from this basis, not from the
+		// destination's own copy, which there is none of.
+		s.setBasis(ndx, basis)
 	}
 
 	if err := s.c.writeNdx(ndx); err != nil {
@@ -448,6 +568,77 @@ func (g *generator) signature(target string, csumLength int) (sumHead, []byte, e
 		return sumHead{}, nil, err
 	}
 	return head, sums, nil
+}
+
+// basisMatch is how well a file in a --link-dest directory matches the file
+// the client offers (try_dests_reg's match_level).
+type basisMatch int
+
+const (
+	basisNone basisMatch = iota
+	// basisUsable is a regular file of that name, which is worth reading as
+	// the delta basis even though it is not the file itself.
+	basisUsable
+	// basisSame is a file the quick check says already is the file the client
+	// offers, so it needs no transfer at all.
+	basisSame
+)
+
+// tryDests looks for f in the --link-dest directories (try_dests_reg). It
+// answers the best candidate: the file itself where a directory holds it,
+// else the first regular file of that name, which still makes a better delta
+// basis than nothing.
+func (g *generator) tryDests(f *fileEntry) (string, FileInfo, basisMatch) {
+	var best string
+	var bestInfo FileInfo
+	match := basisNone
+	for _, dir := range g.dest.basisDirs {
+		cand := path.Join(dir, g.dest.relName(f))
+		st, err := g.s.fs.Stat(cand)
+		if err != nil || st.IsDir {
+			continue
+		}
+		if match == basisNone {
+			best = cand
+			bestInfo = st
+			match = basisUsable
+		}
+		same, err := g.quickCheck(f, cand, st)
+		if err != nil {
+			g.s.xferError("failed to checksum %q: %v", "/"+cand, err)
+			continue
+		}
+		if same {
+			return cand, st, basisSame
+		}
+	}
+	return best, bestInfo, match
+}
+
+// copyBasis has the storage itself make the destination's copy of a file a
+// --link-dest directory already holds, which is what rsync's hard link does
+// on a filesystem. It reports whether the file is done. An FS that cannot
+// copy, or that failed to, leaves it to the transfer.
+func (g *generator) copyBasis(target string, src string, f *fileEntry) bool {
+	s := g.s
+	if s.opts.dryRun {
+		return true
+	}
+	copier, ok := s.fs.(FileCopier)
+	if !ok {
+		return false
+	}
+	info := FileInfo{
+		Name:    target,
+		Size:    f.size,
+		ModTime: time.Unix(f.mtime, int64(f.nsec)),
+	}
+	if err := copier.CopyFile(target, src, info); err != nil {
+		s.xferError("failed to copy %q from %q: %v", "/"+target, "/"+src, err)
+		return false
+	}
+	s.logger.Debug("copied from a basis directory", "target", target, "basis", src)
+	return true
 }
 
 // quickCheck reports whether our copy already matches (quick_check_ok).
@@ -698,7 +889,7 @@ func (r *receiver) run() error {
 			continue
 		}
 
-		err = r.receiveFile(f, tok)
+		err = r.receiveFile(req.ndx, f, tok)
 		switch {
 		case err == nil:
 			if s.opts.removeSource {
@@ -756,9 +947,15 @@ func (e *putError) Error() string { return e.err.Error() }
 // receiveFile reads one file's delta, rebuilds the file from it and our old
 // copy, and streams the result to storage. The stream only ends cleanly
 // once the whole-file checksum matched (receiver.c:receive_data).
-func (r *receiver) receiveFile(f *fileEntry, tok tokenReceiver) error {
+func (r *receiver) receiveFile(ndx int32, f *fileEntry, tok tokenReceiver) error {
 	s := r.s
 	target := r.dest.path(f)
+	// What the generator chose as the delta basis: a file of a --link-dest
+	// directory when the destination has no copy of its own.
+	basisPath := target
+	if p, ok := s.takeBasis(ndx); ok {
+		basisPath = p
+	}
 
 	head, err := s.c.readSumHead(s.cs.xfer.size())
 	if err != nil {
@@ -768,7 +965,7 @@ func (r *receiver) receiveFile(f *fileEntry, tok tokenReceiver) error {
 	var basis File
 	var basisSize int64
 	if head.count > 0 {
-		b, info, err := s.fs.Open(target)
+		b, info, err := s.fs.Open(basisPath)
 		if err == nil {
 			basis, basisSize = b, info.Size
 			defer func() { _ = basis.Close() }()
