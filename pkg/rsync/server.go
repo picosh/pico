@@ -16,6 +16,8 @@ import (
 
 // Config configures a server session.
 type Config struct {
+	// FS is the storage the transfer reads and writes. OpenFS replaces it
+	// where the storage cannot be chosen until the client's paths are known.
 	FS     FS
 	Logger *slog.Logger
 	// Stderr receives errors raised before the protocol is running.
@@ -54,6 +56,14 @@ type Config struct {
 	// it. Whatever it answers, a directory that climbs out of the root is
 	// still refused.
 	BasisDirs func(opt string, dirs []string, dest string) ([]string, error)
+	// OpenFS, if set, opens the storage of this transfer and FS is not used.
+	// It is called with the same paths as CheckPaths, and after it, so it may
+	// take them as checked. It is for a server whose storage depends on what
+	// the client asked for -- which account the path names, say, where the
+	// answer is somewhere else and the path is the question. An error from it
+	// refuses the transfer, and the client is shown that error; so does a nil
+	// FS with no error.
+	OpenFS func(paths []string) (FS, error)
 }
 
 // remainingPaths is the paths of a parsed command line, without the "." the
@@ -226,14 +236,24 @@ func Serve(cfg Config, rw io.ReadWriter, args []string) error {
 	if err := checkSupported(o); err != nil {
 		return early(exitUnsupported, err)
 	}
+	paths := remainingPaths(pc.RemainingArgs)
 	if cfg.CheckPaths != nil {
-		if err := cfg.CheckPaths(remainingPaths(pc.RemainingArgs)); err != nil {
+		if err := cfg.CheckPaths(paths); err != nil {
 			return early(exitSyntax, err)
 		}
 	}
+	fsys := cfg.FS
+	if cfg.OpenFS != nil {
+		if fsys, err = cfg.OpenFS(paths); err != nil {
+			return early(exitSyntax, err)
+		}
+	}
+	if fsys == nil {
+		return early(exitSyntax, errors.New("the server has no storage for this transfer"))
+	}
 
 	s := &session{
-		fs:          cfg.FS,
+		fs:          fsys,
 		logger:      logger,
 		protectRoot: cfg.ProtectRoot,
 		basisDirs:   cfg.BasisDirs,

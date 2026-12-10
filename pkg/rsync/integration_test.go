@@ -134,6 +134,25 @@ func TestHelperProcess(t *testing.T) {
 		fsys = linkFS{dirFS{root: root}}
 	}
 	cfg := Config{FS: fsys, Stderr: os.Stderr}
+	if os.Getenv("RSYNC_TEST_OPEN_FS") == "by-site" {
+		// Storage chosen by the first component of the path, as a server
+		// that keeps one account per directory would.
+		cfg.FS = nil
+		cfg.OpenFS = func(paths []string) (FS, error) {
+			if len(paths) != 1 {
+				return nil, fmt.Errorf("one path, not %d", len(paths))
+			}
+			site := strings.Split(strings.Trim(paths[0], "/"), "/")[0]
+			if site == "denied" {
+				return nil, fmt.Errorf("the site %q is not served here", site)
+			}
+			full := filepath.Join(root, "sites", site)
+			if err := os.MkdirAll(full, 0o755); err != nil {
+				return nil, err
+			}
+			return dirFS{root: full}, nil
+		}
+	}
 	if os.Getenv("RSYNC_TEST_BASIS_DIRS") == "same-site" {
 		// A rule of the caller's: a basis directory is a release of the
 		// site the destination names, so "v1" is that site's v1 and
