@@ -479,6 +479,13 @@ func (s *session) receiveSums() (sumHead, []sumBuf, error) {
 }
 
 func (s *session) fileChecksum(name string) ([]byte, error) {
+	sum, ok, err := s.storedChecksum(name)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return sum, nil
+	}
 	f, info, err := s.fs.Open(name)
 	if err != nil {
 		return nil, err
@@ -489,4 +496,30 @@ func (s *session) fileChecksum(name string) ([]byte, error) {
 		return nil, err
 	}
 	return h.Sum(nil), nil
+}
+
+// storedChecksum asks the FS for the file's --checksum digest, which spares
+// reading the file. It reports false when the FS keeps none, or none of the
+// kind this session negotiated.
+func (s *session) storedChecksum(name string) ([]byte, bool, error) {
+	fsys, ok := s.fs.(FileChecksummer)
+	if !ok {
+		return nil, false, nil
+	}
+	kind := s.cs.file.name()
+	if kind == "" {
+		return nil, false, nil
+	}
+	sum, ok, err := fsys.FileChecksum(name, kind)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return nil, false, nil
+	}
+	if len(sum) != s.cs.file.size() {
+		return nil, false, fmt.Errorf("stored %s checksum of %q is %d bytes, want %d", kind, name, len(sum), s.cs.file.size())
+	}
+	s.logger.Debug("stored checksum used", "name", name, "kind", kind)
+	return sum, true, nil
 }

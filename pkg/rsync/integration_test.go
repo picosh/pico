@@ -130,7 +130,21 @@ func TestHelperProcess(t *testing.T) {
 	case "failed":
 		fsys = rejectingFS{dirFS{root: root}, errors.New("storage backend failed")}
 	}
-	err := Serve(Config{FS: fsys, Stderr: os.Stderr}, rw, args)
+	cfg := Config{FS: fsys, Stderr: os.Stderr}
+	if os.Getenv("RSYNC_TEST_CHECK_PATHS") == "two" {
+		// A path of exactly two components, as storage that keeps one
+		// release per directory would want.
+		cfg.CheckPaths = func(paths []string) error {
+			if len(paths) != 1 {
+				return fmt.Errorf("one path, not %d", len(paths))
+			}
+			if n := len(strings.Split(strings.Trim(paths[0], "/"), "/")); n != 2 {
+				return fmt.Errorf("the path %q has %d components, want 2", paths[0], n)
+			}
+			return nil
+		}
+	}
+	err := Serve(cfg, rw, args)
 	code := 0
 	var exit *ExitError
 	if errors.As(err, &exit) {
@@ -145,6 +159,7 @@ type rsyncEnv struct {
 	t      *testing.T
 	remote string // directory our server serves
 	local  string
+	env    []string // extra environment for the server's helper process
 }
 
 func newRsyncEnv(t *testing.T) *rsyncEnv {
@@ -163,6 +178,7 @@ func (e *rsyncEnv) run(args ...string) (string, error) {
 	// A race build sleeps a second before exiting, once per helper.
 	gorace := strings.TrimSpace(os.Getenv("GORACE") + " atexit_sleep_ms=0")
 	cmd.Env = append(os.Environ(), "RSYNC_TEST_ROOT="+e.remote, "GORACE="+gorace)
+	cmd.Env = append(cmd.Env, e.env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

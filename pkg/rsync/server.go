@@ -23,6 +23,24 @@ type Config struct {
 	// ProtectRoot refuses --delete when the destination is the root, where
 	// it would delete everything not in the upload.
 	ProtectRoot bool
+	// CheckPaths, if set, is called with the paths the client named -- the
+	// destination of an upload, the sources of a download -- before the
+	// transfer runs. An error from it refuses the transfer, and the client is
+	// shown that error. The "." the client sends as a placeholder for its own
+	// working directory is not among the paths, and protected arguments have
+	// been read, so these are the paths the server would act on. It is for
+	// storage whose paths mean something -- one release per directory, say --
+	// which would rather refuse a path than put a file somewhere surprising.
+	CheckPaths func(paths []string) error
+}
+
+// remainingPaths is the paths of a parsed command line, without the "." the
+// client sends first as a placeholder for its own working directory.
+func remainingPaths(args []string) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	return args[1:]
 }
 
 // ExitError carries the exit code the client should see. Its message has
@@ -149,6 +167,11 @@ func Serve(cfg Config, rw io.ReadWriter, args []string) error {
 	}
 	if err := checkSupported(o); err != nil {
 		return early(exitUnsupported, err)
+	}
+	if cfg.CheckPaths != nil {
+		if err := cfg.CheckPaths(remainingPaths(pc.RemainingArgs)); err != nil {
+			return early(exitSyntax, err)
+		}
 	}
 
 	s := &session{

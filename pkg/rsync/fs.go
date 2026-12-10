@@ -45,6 +45,24 @@ type FS interface {
 	Remove(name string, isDir bool) error
 }
 
+// FileChecksummer is an FS that already knows a file's --checksum digest, so
+// that the server need not read the file to compute it. It is optional: an FS
+// that does not implement it, or that holds no digest for the file, is read
+// as before. Storage that keeps the digest beside the file -- an object
+// store's user metadata, say -- turns a whole-file read per file in the list
+// into whatever its Stat already costs.
+//
+// kind is rsync's name for the digest the session negotiated: "xxh64", "md5"
+// or "md4". The --checksum digest is taken over the file's bytes alone,
+// unseeded, so one computed in an earlier session is still true in this one.
+// sum is the raw digest, as many bytes as that kind has, little-endian for
+// xxh64 as rsync sends it; a sum of the wrong length fails the transfer
+// rather than being quietly compared. ok false means the FS has no digest to
+// offer, which is not an error.
+type FileChecksummer interface {
+	FileChecksum(name string, kind string) (sum []byte, ok bool, err error)
+}
+
 // mapFile gives windowed access to a file being sent, like rsync's
 // map_ptr. Returned slices are valid until the next call. After a read error
 // it returns zeroes and records the error, which the caller checks once the

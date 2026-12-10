@@ -45,6 +45,23 @@ func parseChecksumName(name string) (csumType, error) {
 	return 0, fmt.Errorf("unknown checksum name: %s", name)
 }
 
+// name is rsync's name for the digest, as it is negotiated and as
+// FileChecksummer is asked for it. A type with no name of its own returns "".
+func (t csumType) name() string {
+	switch t {
+	case csumXXH64:
+		return "xxh64"
+	case csumMD5:
+		return "md5"
+	case csumMD4, csumMD4Old:
+		// The implied digest of protocols 27-29 is the same md4; only the
+		// whole-file transfer sum of those protocols is seeded, not this one.
+		return "md4"
+	default:
+		return ""
+	}
+}
+
 func (t csumType) size() int {
 	switch t {
 	case csumNone:
