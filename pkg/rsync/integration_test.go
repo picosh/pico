@@ -130,7 +130,31 @@ func TestHelperProcess(t *testing.T) {
 	case "failed":
 		fsys = rejectingFS{dirFS{root: root}, errors.New("storage backend failed")}
 	}
+	if os.Getenv("RSYNC_TEST_COPY_FILE") == "link" {
+		fsys = linkFS{dirFS{root: root}}
+	}
 	cfg := Config{FS: fsys, Stderr: os.Stderr}
+	if os.Getenv("RSYNC_TEST_BASIS_DIRS") == "same-site" {
+		// A rule of the caller's: a basis directory is a release of the
+		// site the destination names, so "v1" is that site's v1 and
+		// nothing may name another site.
+		cfg.BasisDirs = func(opt string, dirs []string, dest string) ([]string, error) {
+			site := strings.Split(strings.Trim(dest, "/"), "/")[0]
+			out := make([]string, 0, len(dirs))
+			for _, dir := range dirs {
+				parts := strings.Split(strings.Trim(dir, "/"), "/")
+				if len(parts) == 2 && parts[0] == site {
+					out = append(out, strings.Join(parts, "/"))
+					continue
+				}
+				if len(parts) != 1 || parts[0] == "" || parts[0] == ".." {
+					return nil, fmt.Errorf("%s %q is not a release of %q", opt, dir, site)
+				}
+				out = append(out, site+"/"+parts[0])
+			}
+			return out, nil
+		}
+	}
 	if os.Getenv("RSYNC_TEST_CHECK_PATHS") == "two" {
 		// A path of exactly two components, as storage that keeps one
 		// release per directory would want.

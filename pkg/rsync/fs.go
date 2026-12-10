@@ -45,6 +45,22 @@ type FS interface {
 	Remove(name string, isDir bool) error
 }
 
+// FileCopier is an FS that can copy a file from one path to another itself,
+// without the data going over the wire or through the server. It is what
+// makes --link-dest and --copy-dest worth having on storage that has no
+// hard links: a file an earlier transfer already stored is copied inside the
+// storage instead of being sent again. Storage that can share the bytes --
+// an object store that deduplicates, a filesystem with reflinks -- pays
+// almost nothing for it.
+//
+// info describes the file as the sender has it, so dst must end up with that
+// modification time, which is not necessarily src's. An FS that does not
+// implement this is not asked twice: the transfer falls back to sending the
+// file, with src as the basis for its delta, which is correct but not free.
+type FileCopier interface {
+	CopyFile(dst string, src string, info FileInfo) error
+}
+
 // FileChecksummer is an FS that already knows a file's --checksum digest, so
 // that the server need not read the file to compute it. It is optional: an FS
 // that does not implement it, or that holds no digest for the file, is read

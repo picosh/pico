@@ -32,6 +32,28 @@ type Config struct {
 	// storage whose paths mean something -- one release per directory, say --
 	// which would rather refuse a path than put a file somewhere surprising.
 	CheckPaths func(paths []string) error
+	// CheckBasisDirs, if set, is called with the --link-dest and --copy-dest
+	// directories the client named, resolved against the destination and so
+	// relative to the root of the storage, before the transfer runs. An
+	// error from it refuses the transfer, and the client is shown that
+	// error. It is for the same storage as CheckPaths, whose paths mean
+	// something: a directory to link against is one of them. A directory
+	// that is not there is not refused but dropped, as rsync does, so the
+	// hook sees what the client named, existing or not.
+	// BasisDirs, if set, resolves the --link-dest and --copy-dest
+	// directories the client named: opt is the option they came from, dirs
+	// its values as the client wrote them, and dest the destination
+	// directory, relative to the root of the storage. What it answers is
+	// what the transfer links against, relative to the root as well, and an
+	// error from it refuses the transfer with that error as the message.
+	//
+	// Without it, a relative directory is taken as relative to dest and an
+	// absolute one from the root, as rsync's manual has it. It is for
+	// storage whose paths mean something, which would rather say where a
+	// client may link than take apart afterwards what rsync's rule made of
+	// it. Whatever it answers, a directory that climbs out of the root is
+	// still refused.
+	BasisDirs func(opt string, dirs []string, dest string) ([]string, error)
 }
 
 // remainingPaths is the paths of a parsed command line, without the "." the
@@ -99,6 +121,12 @@ type options struct {
 	infoName       int
 	infoDel        int
 	infoNonreg     int
+	// basisDirs are --link-dest's and --copy-dest's directories. We make no
+	// difference between the two: storage has no hard links, so the best
+	// either can do is have the storage copy the file.
+	basisDirs []string
+	// altDestOpt is the option they came from, for a message about one.
+	altDestOpt string
 }
 
 type stats struct {
@@ -111,6 +139,7 @@ type session struct {
 	fs          FS
 	logger      *slog.Logger
 	protectRoot bool
+	basisDirs   func(opt string, dirs []string, dest string) ([]string, error)
 	c           *conn
 	opts        options
 
@@ -127,6 +156,35 @@ type session struct {
 	ioError      int32
 	gotXferError bool
 	stats        stats
+
+	// basisMu guards basis, which holds the path the generator chose as a
+	// file's delta basis when it is not the destination's own copy -- a file
+	// found in a --link-dest directory. The generator writes the entry
+	// before it announces the file, and the receiver takes it when the
+	// client asks for that file.
+	basisMu sync.Mutex
+	basis   map[int32]string
+}
+
+// setBasis records the basis the receiver should read for file ndx.
+func (s *session) setBasis(ndx int32, path string) {
+	s.basisMu.Lock()
+	defer s.basisMu.Unlock()
+	if s.basis == nil {
+		s.basis = map[int32]string{}
+	}
+	s.basis[ndx] = path
+}
+
+// takeBasis is the basis the generator chose for file ndx, if it chose one.
+func (s *session) takeBasis(ndx int32) (string, bool) {
+	s.basisMu.Lock()
+	defer s.basisMu.Unlock()
+	path, ok := s.basis[ndx]
+	if ok {
+		delete(s.basis, ndx)
+	}
+	return path, ok
 }
 
 // Serve runs the server side of an rsync transfer over rw, which carries the
@@ -178,6 +236,7 @@ func Serve(cfg Config, rw io.ReadWriter, args []string) error {
 		fs:          cfg.FS,
 		logger:      logger,
 		protectRoot: cfg.ProtectRoot,
+		basisDirs:   cfg.BasisDirs,
 		c:           c,
 		filters:     &filterList{},
 	}
@@ -220,6 +279,8 @@ func Serve(cfg Config, rw io.ReadWriter, args []string) error {
 		infoName:       o.Info(rsyncopts.INFO_NAME),
 		infoDel:        o.Info(rsyncopts.INFO_DEL),
 		infoNonreg:     o.Info(rsyncopts.INFO_NONREG),
+		basisDirs:      o.BasisDirs(),
+		altDestOpt:     o.AltDestOpt(),
 	}
 	s.filters.deleteExcluded = s.opts.deleteExcluded
 	s.filters.otherSide = ruleSenderSide
@@ -283,8 +344,10 @@ func checkSupported(o *rsyncopts.Options) error {
 		return errors.New("--relative is not supported when downloading")
 	case o.AppendMode() != 0:
 		return errors.New("--append is not supported")
-	case len(o.BasisDirs()) > 0:
-		return errors.New("--link-dest, --copy-dest and --compare-dest are not supported")
+	case o.AltDestType() == rsyncopts.AltDestCompare:
+		// Its point is to leave the file out of the destination entirely,
+		// which is not something to do quietly to a backup.
+		return errors.New("--compare-dest is not supported")
 	case o.BatchMode():
 		return errors.New("batch mode is not supported")
 	case o.FilesFrom() != "":
