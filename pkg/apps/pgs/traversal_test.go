@@ -83,14 +83,9 @@ func TestRequestsStayInTheProject(t *testing.T) {
 			cfg.Domain = "pgs.test"
 			web := httptest.NewServer(newWebRouter(cfg))
 			defer web.Close()
-			routes := *newWebRouter(cfg)
-			tunnelRouter := TunnelWebRouter{&routes, user.Name + "-test"}
-			tunnelRouter.InitRouter()
-			tunnel := httptest.NewServer(&tunnelRouter)
-			defer tunnel.Close()
 
 			host := user.Name + "-test.pgs.test"
-			for _, srv := range []*httptest.Server{web, tunnel} {
+			for _, srv := range []*httptest.Server{web} {
 				for rawPath, want := range map[string]string{"/": "public", "/a..b/page": "dotted", "/a..b/page.html": "dotted"} {
 					if status, body := rawGet(t, srv, host, rawPath); status != http.StatusOK || body != want {
 						t.Errorf("%s = %d %q, want %q", rawPath, status, body, want)
@@ -171,13 +166,8 @@ func TestServesLiteralNames(t *testing.T) {
 	cfg.Domain = "pgs.test"
 	web := httptest.NewServer(newWebRouter(cfg))
 	defer web.Close()
-	routes := *newWebRouter(cfg)
-	tunnelRouter := TunnelWebRouter{&routes, user.Name + "-test"}
-	tunnelRouter.InitRouter()
-	tunnel := httptest.NewServer(&tunnelRouter)
-	defer tunnel.Close()
 
-	for _, srv := range []*httptest.Server{web, tunnel} {
+	for _, srv := range []*httptest.Server{web} {
 		for rawPath, want := range map[string]string{
 			"/100%25.png":     "100%.png",
 			"/100%25.html":    "100%.html",

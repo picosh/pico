@@ -140,15 +140,6 @@ func TestHttpBasicServesSite(t *testing.T) {
 	if res := get(func(r *http.Request) { r.AddCookie(session) }); res.Code != http.StatusUnauthorized {
 		t.Fatalf("session after a credential change: %d", res.Code)
 	}
-
-	// The owner's tunnel serves the site without credentials.
-	tunnel := &TunnelWebRouter{newWebRouter(cfg), user.Name + "-test"}
-	tunnel.InitRouter()
-	tres := httptest.NewRecorder()
-	tunnel.ServeHTTP(tres, httptest.NewRequest(http.MethodGet, "http://localhost/", nil))
-	if tres.Code != http.StatusOK || !strings.Contains(tres.Body.String(), "team content") {
-		t.Fatalf("tunnel = %d %q", tres.Code, tres.Body.String())
-	}
 }
 
 // Another user's tunnel can't reach an http-basic site.

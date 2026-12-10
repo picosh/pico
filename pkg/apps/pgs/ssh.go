@@ -15,7 +15,6 @@ import (
 	"github.com/picosh/pico/pkg/send/protocols/sftp"
 	"github.com/picosh/pico/pkg/send/scoped"
 	"github.com/picosh/pico/pkg/shared"
-	"github.com/picosh/pico/pkg/tunkit"
 )
 
 func createSshServer(cfg *Config, ctx context.Context, cacheClearingQueue chan string) (*pssh.SSHServer, error) {
@@ -32,11 +31,6 @@ func createSshServer(cfg *Config, ctx context.Context, cacheClearingQueue chan s
 
 	sshAuth := shared.NewSshAuthHandler(cfg.DB, logger, "pgs", roleRead, roleDeploy)
 	files := scoped.NewHandler(handler, uploadRules)
-
-	webTunnel := &tunkit.WebTunnelHandler{
-		Logger:      logger,
-		HttpHandler: CreateHttpHandler(cfg),
-	}
 
 	// Create a new SSH server
 	server, err := pssh.NewSSHServerWithConfig(
@@ -61,9 +55,7 @@ func createSshServer(cfg *Config, ctx context.Context, cacheClearingQueue chan s
 			sftp.Middleware(files),
 			pssh.LogMiddleware(handler, handler.Cfg.DB),
 		},
-		map[string]pssh.SSHServerChannelMiddleware{
-			"direct-tcpip": tunkit.LocalForwardHandler(webTunnel),
-		},
+		map[string]pssh.SSHServerChannelMiddleware{},
 	)
 
 	return server, err

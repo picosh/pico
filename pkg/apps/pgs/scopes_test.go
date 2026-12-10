@@ -300,31 +300,3 @@ func TestScopedLogin(t *testing.T) {
 		}
 	}
 }
-
-func TestTunnelScopes(t *testing.T) {
-	owner, other := &db.User{ID: "1"}, &db.User{ID: "2"}
-	blog := &db.Project{Name: "blog"}
-	scoped := shared.Scopes{{Role: "read", Resource: "blog"}}
-
-	cases := []struct {
-		name      string
-		scopes    shared.Scopes
-		asUser    string
-		requester *db.User
-		project   *db.Project
-		ok        bool
-	}{
-		{"unlimited", nil, "victim", other, blog, true},
-		{"own", scoped, "", owner, blog, true},
-		{"own, another project", scoped, "", owner, &db.Project{Name: "private-notes"}, false},
-		{"someone else's of the same name", scoped, "", other, blog, false},
-		{"everything", shared.Scopes{{Role: "read"}}, "", other, blog, true},
-		{"impersonation", shared.Scopes{{Role: "deploy"}}, "owner", owner, blog, false},
-		{"nothing", shared.Scopes{}, "", owner, blog, false},
-	}
-	for _, c := range cases {
-		if err := checkTunnelScopes(c.scopes, c.asUser, owner, c.requester, c.project); (err == nil) != c.ok {
-			t.Errorf("%s: %v, want ok = %v", c.name, err, c.ok)
-		}
-	}
-}
