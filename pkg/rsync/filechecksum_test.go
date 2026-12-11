@@ -3,6 +3,7 @@ package rsync
 import (
 	"bytes"
 	"crypto/md5"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -133,5 +134,75 @@ func TestChecksumKindNames(t *testing.T) {
 	}
 	if len(fsys.kinds) != 0 {
 		t.Errorf("the FS was asked for %v, want nothing", fsys.kinds)
+	}
+}
+
+// countingFS serves a file from memory and counts the reads, as an FS over
+// an object store would spend a request on each.
+type countingFS struct {
+	dirFS
+	data  []byte
+	reads int
+}
+
+type countingFile struct {
+	fs *countingFS
+}
+
+func (f countingFile) ReadAt(p []byte, off int64) (int, error) {
+	f.fs.reads++
+	if off >= int64(len(f.fs.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, f.fs.data[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (countingFile) Close() error { return nil }
+
+func (f *countingFS) Open(string) (File, FileInfo, error) {
+	return countingFile{fs: f}, FileInfo{
+		Name: "a.txt",
+		Size: int64(len(f.data)),
+	}, nil
+}
+
+func TestFileChecksumReadsInWindowsAndNotInBuffers(t *testing.T) {
+	// Five windows and a bit, so the tail is read too.
+	data := bytes.Repeat([]byte("abcdefgh"), (5*checksumWindow+1024)/8)
+	want := md5.Sum(data)
+	fsys := &countingFS{data: data}
+
+	got, err := testSession(fsys, csumMD5).fileChecksum("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want[:]) {
+		t.Errorf("checksum = %x, want %x", got, want[:])
+	}
+	// One read a window, where io.Copy's 32 KiB buffer would have taken one
+	// every 32 KiB: 160 of them for a window this size.
+	wantReads := (len(data) + checksumWindow - 1) / checksumWindow
+	if fsys.reads != wantReads {
+		t.Errorf("%d reads of %d bytes, want %d", fsys.reads, len(data), wantReads)
+	}
+}
+
+func TestFileChecksumOfAnEmptyFileReadsNothing(t *testing.T) {
+	fsys := &countingFS{}
+	want := md5.Sum(nil)
+
+	got, err := testSession(fsys, csumMD5).fileChecksum("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want[:]) {
+		t.Errorf("checksum = %x, want %x", got, want[:])
+	}
+	if fsys.reads != 0 {
+		t.Errorf("%d reads of an empty file, want none", fsys.reads)
 	}
 }

@@ -3,7 +3,6 @@ package rsync
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path"
 	"slices"
@@ -492,11 +491,24 @@ func (s *session) fileChecksum(name string) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 	h := s.cs.newFileSum()
-	if _, err := io.Copy(h, io.NewSectionReader(f, 0, info.Size)); err != nil {
-		return nil, err
+	buf := make([]byte, min(info.Size, checksumWindow))
+	for off := int64(0); off < info.Size; {
+		n := min(int64(len(buf)), info.Size-off)
+		if err := readFullAt(f, buf[:n], off); err != nil {
+			return nil, err
+		}
+		h.Write(buf[:n])
+		off += n
 	}
 	return h.Sum(nil), nil
 }
+
+// checksumWindow is how much of a file is read at a time to compute its
+// digest. A File is an io.ReaderAt, and an FS that serves one over the
+// network can spend a request on every call, so what the read costs is
+// decided by this and not by the size of the file. io.Copy would read in
+// 32 KiB, a request every 32 KiB.
+const checksumWindow = 2 << 20
 
 // storedChecksum asks the FS for the file's --checksum digest, which spares
 // reading the file. It reports false when the FS keeps none, or none of the
