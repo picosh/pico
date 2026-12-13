@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,13 @@ func TestHelperProcess(t *testing.T) {
 		fsys = sessionFS{FS: fsys, path: path}
 	}
 	cfg := Config{FS: fsys, Stderr: os.Stderr}
+	if v := os.Getenv("RSYNC_TEST_MIN_PROTOCOL"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			os.Exit(2)
+		}
+		cfg.MinProtocol = n
+	}
 	if os.Getenv("RSYNC_TEST_OPEN_FS") == "by-site" {
 		// Storage chosen by the first component of the path, as a server
 		// that keeps one account per directory would.
@@ -463,6 +471,37 @@ func TestRsyncNegotiatesMd5(t *testing.T) {
 			want := fmt.Sprintf("sender=false checksum=true sizeOnly=false updateOnly=false kind=%s\n", kind)
 			if string(got) != want {
 				t.Errorf("session = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestRsyncRefusesAProtocolBelowTheFloor(t *testing.T) {
+	// A server that relies on md5 accepts nothing older than 31, and a
+	// client that offers less is told what it needs, during the handshake
+	// and before anything is read or written.
+	for _, proto := range protocols {
+		t.Run("proto="+proto, func(t *testing.T) {
+			e := newRsyncEnv(t)
+			populate(t, e.local)
+			e.env = append(e.env, "RSYNC_TEST_MIN_PROTOCOL=31")
+			out, err := e.run(append(protoArgs(proto), "-rc", e.local+"/", "host:site")...)
+			if proto == "" || proto == "31" {
+				if err != nil {
+					t.Fatalf("protocol %q was refused: %v\n%s", proto, err, out)
+				}
+				assertSameTree(t, e.local, filepath.Join(e.remote, "site"))
+				return
+			}
+			if err == nil {
+				t.Fatalf("protocol %s was accepted", proto)
+			}
+			want := fmt.Sprintf("protocol version %s is too old, 31 or newer is required", proto)
+			if !strings.Contains(out, want) {
+				t.Errorf("the client was not told why:\n%s", out)
+			}
+			if _, err := os.Stat(filepath.Join(e.remote, "site")); err == nil {
+				t.Error("a refused transfer wrote something")
 			}
 		})
 	}

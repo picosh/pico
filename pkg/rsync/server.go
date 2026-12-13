@@ -64,6 +64,13 @@ type Config struct {
 	// refuses the transfer, and the client is shown that error; so does a nil
 	// FS with no error.
 	OpenFS func(paths []string) (FS, error)
+	// MinProtocol is the oldest protocol version the server accepts; a client
+	// that cannot speak it is refused during the handshake, and told which
+	// version it needs. 0, or anything below the oldest this package speaks
+	// (27, rsync 2.6.0), means that oldest. It is for a server that relies
+	// on what a newer protocol settles -- md5 rather than md4 as the
+	// --checksum digest, from 30 on, say.
+	MinProtocol int
 }
 
 // remainingPaths is the paths of a parsed command line, without the "." the
@@ -150,6 +157,7 @@ type session struct {
 	logger      *slog.Logger
 	protectRoot bool
 	basisDirs   func(opt string, dirs []string, dest string) ([]string, error)
+	minProtocol int
 	c           *conn
 	opts        options
 
@@ -257,6 +265,7 @@ func Serve(cfg Config, rw io.ReadWriter, args []string) error {
 		logger:      logger,
 		protectRoot: cfg.ProtectRoot,
 		basisDirs:   cfg.BasisDirs,
+		minProtocol: max(cfg.MinProtocol, minProtocol),
 		c:           c,
 		filters:     &filterList{},
 	}
@@ -450,8 +459,10 @@ func (s *session) setupProtocol(o *rsyncopts.Options) error {
 	if int(remote) < version {
 		version = int(remote)
 	}
-	if version < minProtocol {
-		return &ExitError{Code: exitProtocol, Err: fmt.Errorf("protocol version %d is too old, %d or newer is required", remote, minProtocol)}
+	// The version settled on, which is the client's or the one it asked for
+	// with --protocol, whichever is lower.
+	if version < s.minProtocol {
+		return &ExitError{Code: exitProtocol, Err: fmt.Errorf("protocol version %d is too old, %d or newer is required", version, s.minProtocol)}
 	}
 	c.protocol = version
 
