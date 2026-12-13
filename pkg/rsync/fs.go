@@ -79,6 +79,44 @@ type FileChecksummer interface {
 	FileChecksum(name string, kind string) (sum []byte, ok bool, err error)
 }
 
+// SessionAware is an FS that is told how this transfer compares files, once
+// the handshake has settled it and before anything is read or written. It is
+// optional, and an FS that does not implement it is simply not told.
+//
+// What it is for: a quick check that compares digests never looks at
+// FileInfo.ModTime, so an FS whose ModTime costs a request of its own -- an
+// object store that keeps it in user metadata, where a listing answers the
+// key, the size and the ETag but no metadata of the caller's -- can leave it
+// out for such a transfer and answer Stat from cheaper ground. An FS
+// that does so must still answer ModTime for every transfer that compares it,
+// which is any of them where neither AlwaysChecksum nor SizeOnly is set, and
+// any with UpdateOnly whatever else it says.
+type SessionAware interface {
+	Session(info SessionInfo)
+}
+
+// SessionInfo is what the handshake settled about a transfer, as far as an FS
+// has any use for it.
+type SessionInfo struct {
+	// Sender is set when the server sends the files and the client receives
+	// them. A sending server puts ModTime in the file list for every file it
+	// offers, so it is needed whatever the comparison does with it.
+	Sender bool
+	// AlwaysChecksum is --checksum: a file is unchanged when its size and
+	// its whole-file digest match, and ModTime is not compared.
+	AlwaysChecksum bool
+	// SizeOnly is --size-only: size alone decides, and ModTime is not
+	// compared either.
+	SizeOnly bool
+	// UpdateOnly is --update, which compares ModTime to leave a newer file
+	// alone, whatever AlwaysChecksum or SizeOnly say.
+	UpdateOnly bool
+	// ChecksumKind is rsync's name for the digest this session negotiated,
+	// the same name FileChecksummer is asked with: "xxh64", "md5", "md4", or
+	// "" where none was settled.
+	ChecksumKind string
+}
+
 // mapFile gives windowed access to a file being sent, like rsync's
 // map_ptr. Returned slices are valid until the next call. After a read error
 // it returns zeroes and records the error, which the caller checks once the

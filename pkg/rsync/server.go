@@ -315,6 +315,19 @@ func Serve(cfg Config, rw io.ReadWriter, args []string) error {
 		}
 		return early(exitProtocol, err)
 	}
+	// What the handshake settled, for an FS that can answer more cheaply
+	// once it knows. After setupProtocol, so the negotiated digest is known,
+	// and before the transfer, so nothing has been read or written yet.
+	if aware, ok := s.fs.(SessionAware); ok {
+		aware.Session(SessionInfo{
+			Sender:         s.opts.sender,
+			AlwaysChecksum: s.opts.alwaysChecksum,
+			SizeOnly:       s.opts.sizeOnly,
+			UpdateOnly:     s.opts.updateOnly,
+			ChecksumKind:   s.cs.file.name(),
+		})
+	}
+
 	s.filters.cvsPerishable = s.c.protocol >= 30
 
 	if err := c.w.setMultiplex(true); err != nil {
@@ -494,7 +507,7 @@ func (s *session) setupProtocol(o *rsyncopts.Options) error {
 	wantCompress := o.Compress() || compressChoice != ""
 	if negotiate {
 		if checksumChoice == "" {
-			if err := c.writeVstring(nameList(checksumNames)); err != nil {
+			if err := c.writeVstring(nameList(advertisedChecksums)); err != nil {
 				return err
 			}
 		}
@@ -526,7 +539,7 @@ func (s *session) setupProtocol(o *rsyncopts.Options) error {
 		if err != nil {
 			return err
 		}
-		name, ok := negotiateName(checksumNames, list)
+		name, ok := negotiateName(advertisedChecksums, list)
 		if !ok {
 			return &ExitError{Code: exitUnsupported, Err: fmt.Errorf("failed to negotiate a checksum choice, client list: %s", list)}
 		}

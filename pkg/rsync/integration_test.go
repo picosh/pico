@@ -133,6 +133,9 @@ func TestHelperProcess(t *testing.T) {
 	if os.Getenv("RSYNC_TEST_COPY_FILE") == "link" {
 		fsys = linkFS{dirFS{root: root}}
 	}
+	if path := os.Getenv("RSYNC_TEST_SESSION_FILE"); path != "" {
+		fsys = sessionFS{FS: fsys, path: path}
+	}
 	cfg := Config{FS: fsys, Stderr: os.Stderr}
 	if os.Getenv("RSYNC_TEST_OPEN_FS") == "by-site" {
 		// Storage chosen by the first component of the path, as a server
@@ -196,6 +199,20 @@ func TestHelperProcess(t *testing.T) {
 		code = 1
 	}
 	os.Exit(code)
+}
+
+// sessionFS writes down what the handshake told it, for a test in the parent
+// process to read: the server runs in a helper of its own, so this is the only
+// way back.
+type sessionFS struct {
+	FS
+	path string
+}
+
+func (f sessionFS) Session(info SessionInfo) {
+	line := fmt.Sprintf("sender=%v checksum=%v sizeOnly=%v updateOnly=%v kind=%s\n",
+		info.Sender, info.AlwaysChecksum, info.SizeOnly, info.UpdateOnly, info.ChecksumKind)
+	_ = os.WriteFile(f.path, []byte(line), 0o644)
 }
 
 type rsyncEnv struct {
@@ -415,6 +432,58 @@ func TestRsyncChecksumChoices(t *testing.T) {
 			assertSameTree(t, e.local, filepath.Join(e.remote, "site"))
 			e.mustRun("-r", "-c", "--checksum-choice="+choice, "host:site/", t.TempDir())
 		})
+	}
+}
+
+func TestRsyncNegotiatesMd5(t *testing.T) {
+	// What a real client settles on when it is left to choose. This server
+	// offers md5 alone, so that a stored digest can be read from wherever the
+	// storage already keeps an md5 -- an object store's ETag.
+	//
+	// Protocols 27 to 29 never negotiate: their digest is implied by the
+	// version and is md4, whatever either side would have offered. Only a
+	// client speaking 30 or newer, which is every rsync since 3.0, is reached
+	// by the list above.
+	for _, proto := range protocols {
+		t.Run("proto="+proto, func(t *testing.T) {
+			e := newRsyncEnv(t)
+			populate(t, e.local)
+			file := filepath.Join(t.TempDir(), "session")
+			e.env = append(e.env, "RSYNC_TEST_SESSION_FILE="+file)
+			e.mustRun(append(protoArgs(proto), "-rc", e.local+"/", "host:site")...)
+			got, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("the server never reported its session: %v", err)
+			}
+			kind := "md5"
+			switch proto {
+			case "27", "28", "29":
+				kind = "md4"
+			}
+			want := fmt.Sprintf("sender=false checksum=true sizeOnly=false updateOnly=false kind=%s\n", kind)
+			if string(got) != want {
+				t.Errorf("session = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestRsyncReportsASendingSession(t *testing.T) {
+	// The other direction: a server that sends puts a modification time in
+	// the file list of every file it offers, so an FS is told which way the
+	// transfer goes and not only what it compares.
+	e := newRsyncEnv(t)
+	populate(t, filepath.Join(e.remote, "site"))
+	file := filepath.Join(t.TempDir(), "session")
+	e.env = append(e.env, "RSYNC_TEST_SESSION_FILE="+file)
+	e.mustRun("-rt", "host:site/", e.local+"/")
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("the server never reported its session: %v", err)
+	}
+	want := "sender=true checksum=false sizeOnly=false updateOnly=false kind=md5\n"
+	if string(got) != want {
+		t.Errorf("session = %q, want %q", got, want)
 	}
 }
 
