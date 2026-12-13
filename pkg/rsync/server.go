@@ -644,15 +644,25 @@ func nameList[T any](items []struct {
 	return strings.Join(names, " ")
 }
 
-// negotiateName picks our most preferred name that the client also listed.
+// negotiateName picks the first name of the client's list that we offer too.
 func negotiateName[T any](items []struct {
 	name string
 	typ  T
 }, list string) (string, bool) {
-	theirs := strings.Fields(list)
-	for _, it := range items {
-		if slices.Contains(theirs, it.name) {
-			return it.name, true
+	// The client's order decides, on both ends: rsync's client takes the
+	// first entry of its own list that the server also offers, so the server
+	// must take the same one or the two ends disagree. Our own order only
+	// decides what is offered. TestRsyncNegotiatesInTheClientsOrder holds a
+	// real client to it.
+	for _, name := range strings.Fields(list) {
+		ok := slices.ContainsFunc(items, func(it struct {
+			name string
+			typ  T
+		}) bool {
+			return it.name == name
+		})
+		if ok {
+			return name, true
 		}
 	}
 	return "", false

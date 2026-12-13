@@ -507,6 +507,65 @@ func TestRsyncRefusesAProtocolBelowTheFloor(t *testing.T) {
 	}
 }
 
+func TestRsyncCompressesInTheClientsOrder(t *testing.T) {
+	// Both ends of a negotiation take the first entry of the client's list
+	// that the server offers too. This server offers zlibx before zlib, so a
+	// client that lists zlib first is where the two orders part.
+	//
+	// zlib and zlibx differ only in whether the blocks that matched join the
+	// compressor's history, so it takes a delta whose new text repeats text
+	// of a matched block to tell them apart: here the middle of a page,
+	// replaced by text from its start.
+	e := newRsyncEnv(t)
+	var page strings.Builder
+	for i := range 40_000 {
+		fmt.Fprintf(&page, "line %06d of a page that repeats itself a good deal\n", i)
+	}
+	data := []byte(page.String())
+	name := filepath.Join(e.local, "page.txt")
+	writeFile(t, name, data)
+	e.env = append(e.env, "RSYNC_COMPRESS_LIST=zlib zlibx")
+	// -I: the file is rewritten within the same second, which the quick
+	// check would take for unchanged.
+	e.mustRun("-rzI", e.local+"/", "host:site")
+	mid := len(data) / 2
+	copy(data[mid:mid+20_000], data[1000:21_000])
+	writeFile(t, name, data)
+	out := e.mustRun("-rzI", "--stats", e.local+"/", "host:site")
+	if strings.Contains(out, "Matched data: 0 bytes") {
+		t.Fatalf("the second run sent no delta:\n%s", out)
+	}
+	assertSameTree(t, e.local, filepath.Join(e.remote, "site"))
+}
+
+func TestRsyncLandsOnMd5WhereverTheClientListsIt(t *testing.T) {
+	// md5 is the one digest offered, so a client that lists it anywhere
+	// lands on it.
+	e := newRsyncEnv(t)
+	populate(t, e.local)
+	e.env = append(e.env, "RSYNC_CHECKSUM_LIST=xxh64 md5")
+	out := e.mustRun("-rc", "--debug=NSTR", e.local+"/", "host:site")
+	if !strings.Contains(out, "Client negotiated checksum: md5") {
+		t.Errorf("the client did not land on md5:\n%s", out)
+	}
+	assertSameTree(t, e.local, filepath.Join(e.remote, "site"))
+}
+
+func TestRsyncRefusesAClientWithoutMd5(t *testing.T) {
+	// A client whose list leaves md5 out shares nothing with this server,
+	// and is told so; --checksum-choice is how a client picks another digest.
+	e := newRsyncEnv(t)
+	populate(t, e.local)
+	e.env = append(e.env, "RSYNC_CHECKSUM_LIST=xxh64")
+	out, err := e.run("-rc", e.local+"/", "host:site")
+	if err == nil {
+		t.Fatal("a client without md5 was served")
+	}
+	if !strings.Contains(out, "failed to negotiate a checksum choice") {
+		t.Errorf("the client was not told why:\n%s", out)
+	}
+}
+
 func TestRsyncReportsASendingSession(t *testing.T) {
 	// The other direction: a server that sends puts a modification time in
 	// the file list of every file it offers, so an FS is told which way the
