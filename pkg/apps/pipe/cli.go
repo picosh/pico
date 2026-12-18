@@ -1364,9 +1364,7 @@ func (handler *CliHandler) pipe(cmd *CliCmd, topic string, clientID string) erro
 		cmd.pipeCtx,
 		clientID,
 		throttledRW,
-		[]*psub.Channel{
-			psub.NewChannel(name),
-		},
+		[]*psub.Channel{channel},
 		*replay,
 	)
 

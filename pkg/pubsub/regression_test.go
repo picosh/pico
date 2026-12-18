@@ -282,3 +282,49 @@ func TestSubReceivesLastMessageWhenPublisherLeaves(t *testing.T) {
 		t.Errorf("subscriber got %q, want %q", got, "last")
 	}
 }
+
+func TestRoundRobinDispatcherSubBeforePub(t *testing.T) {
+	cast := NewMulticast(slog.Default())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	sub1 := new(Buffer)
+	sub2 := new(Buffer)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_ = cast.Sub(ctx, "sub-a", sub1, []*Channel{NewChannel("rr-topic")}, true)
+	}()
+	go func() {
+		defer wg.Done()
+		_ = cast.Sub(ctx, "sub-b", sub2, []*Channel{NewChannel("rr-topic")}, true)
+	}()
+
+	for {
+		count := 0
+		for range cast.GetSubs() {
+			count++
+		}
+		if count == 2 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// Simulate two separate `pub -d round_robin` invocations after subs already joined.
+	for _, msg := range []string{"job1\n", "job2\n"} {
+		ch := NewChannel("rr-topic")
+		_ = cast.SetDispatcher(&RoundRobinDispatcher{}, []*Channel{ch})
+		_ = cast.Pub(ctx, "pub", &Buffer{b: *bytes.NewBufferString(msg)}, []*Channel{ch}, false)
+	}
+
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	wg.Wait()
+
+	if sub1.String() != "job1\n" || sub2.String() != "job2\n" {
+		t.Fatalf("expected round-robin split (sub1=%q, sub2=%q)", sub1.String(), sub2.String())
+	}
+}

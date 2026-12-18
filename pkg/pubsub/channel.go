@@ -39,10 +39,11 @@ type ChannelMessage struct {
 
 func NewChannel(topic string) *Channel {
 	return &Channel{
-		Topic:   topic,
-		Done:    make(chan struct{}),
-		Data:    make(chan ChannelMessage),
-		Clients: syncmap.New[string, *Client](),
+		Topic:      topic,
+		Done:       make(chan struct{}),
+		Data:       make(chan ChannelMessage),
+		Clients:    syncmap.New[string, *Client](),
+		Dispatcher: &MulticastDispatcher{},
 	}
 }
 
@@ -68,9 +69,7 @@ func (c *Channel) GetClients() iter.Seq2[string, *Client] {
 func (c *Channel) SetDispatcher(d MessageDispatcher) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.Dispatcher == nil {
-		c.Dispatcher = d
-	}
+	c.Dispatcher = d
 }
 
 func (c *Channel) GetDispatcher() MessageDispatcher {
