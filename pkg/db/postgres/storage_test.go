@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"log/slog"
@@ -204,6 +206,50 @@ func TestInsertPublicKey_Duplicate(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for duplicate key, got nil")
 	}
+}
+
+func TestInsertPublicKey_Backslash(t *testing.T) {
+	cleanupTestData(t)
+
+	key := `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI host\user`
+	user, err := testDB.RegisterUser("backslashowner", key, "comment", "")
+	if err != nil {
+		t.Fatalf("RegisterUser failed: %v", err)
+	}
+	if _, err := testDB.Db.Exec(`INSERT INTO public_keys (user_id, public_key) VALUES ($1, $2)`, user.ID, key); err == nil {
+		t.Error("stored the same key twice for one user")
+	}
+}
+
+func TestPostQuantumPublicKeys(t *testing.T) {
+	cleanupTestData(t)
+
+	for name, key := range map[string]string{
+		"composite": "ssh-mldsa44-ed25519 " + randomBase64(t, 1371),
+		"mldsa87":   "ssh-mldsa-87 " + randomBase64(t, 2612),
+	} {
+		user, err := testDB.RegisterUser(name, key, "comment", "")
+		if err != nil {
+			t.Errorf("%s: RegisterUser: %v", name, err)
+			continue
+		}
+		found, err := testDB.FindUserByPubkey(key)
+		if err != nil || found.ID != user.ID {
+			t.Errorf("%s: FindUserByPubkey = %v, %v", name, found, err)
+		}
+		if _, err := testDB.Db.Exec(`INSERT INTO public_keys (user_id, public_key) VALUES ($1, $2)`, user.ID, key); err == nil {
+			t.Errorf("%s: stored the same key twice for one user", name)
+		}
+	}
+}
+
+func randomBase64(t *testing.T, size int) string {
+	t.Helper()
+	b := make([]byte, size)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(b)
 }
 
 func TestUpdatePublicKey(t *testing.T) {

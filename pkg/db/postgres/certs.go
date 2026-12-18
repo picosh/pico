@@ -60,7 +60,7 @@ func (me *PsqlDB) loggedCerts(userID string) ([]*db.LoggedCert, error) {
 		&certs,
 		`SELECT CASE WHEN octet_length(pubkey) <= $2 THEN pubkey ELSE '' END AS pubkey, MAX(created_at) AS last_seen
 		FROM access_logs
-		WHERE user_id=$1 AND pubkey LIKE '%-cert-v01@openssh.com %'
+		WHERE user_id=$1 AND (pubkey LIKE '%-cert-v01@%' OR pubkey LIKE '%-cert %')
 		GROUP BY 1 ORDER BY last_seen DESC LIMIT $3`,
 		userID,
 		maxLoggedCertSize,

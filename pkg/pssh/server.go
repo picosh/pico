@@ -3,20 +3,16 @@ package pssh
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"path"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -558,6 +554,7 @@ var defaultSessionRequestHandlers = map[string]SSHServerRequestHandler{
 
 var defaultGlobalRequestHandlers = map[string]SSHServerGlobalRequestHandler{
 	"keepalive@openssh.com": KeepaliveHandler,
+	hostKeysProveRequest:    HostKeysProveHandler,
 }
 
 type SSHServerConfig struct {
@@ -577,6 +574,8 @@ type SSHServerConfig struct {
 	// HandshakeTimeout bounds the handshake and auth. Zero means
 	// DefaultHandshakeTimeout and a negative value means no limit.
 	HandshakeTimeout time.Duration
+
+	hostKeys []ssh.Signer
 }
 
 // DefaultHandshakeTimeout keeps a client that never finishes its handshake
@@ -608,6 +607,7 @@ type SSHServer struct {
 	SessionsCreated  *prometheus.CounterVec
 	SessionsFinished *prometheus.CounterVec
 	SessionsDuration *prometheus.CounterVec
+	Handshakes       *prometheus.CounterVec
 
 	Mu sync.Mutex
 }
@@ -637,6 +637,14 @@ func (s *SSHServer) ListenAndServe() error {
 				"app": s.Config.App,
 			},
 		}, []string{"command", "user"})
+
+		s.Handshakes = promauto.With(prometheus.DefaultRegisterer).NewCounterVec(prometheus.CounterOpts{
+			Name: "pssh_handshakes_total",
+			Help: "The total number of authenticated connections by negotiated algorithm",
+			ConstLabels: prometheus.Labels{
+				"app": s.Config.App,
+			},
+		}, []string{"kex", "host_key"})
 
 		metrics.RegisterServerInfo(prometheus.DefaultRegisterer, s.Config.App)
 
@@ -755,12 +763,27 @@ func (s *SSHServer) HandleConn(conn net.Conn) error {
 		newLogger = newLogger.With("pubkey", pubKey)
 	}
 
+	algorithms := negotiatedAlgorithms(sshConn)
+	newLogger.Info(
+		"handshake",
+		"kex", algorithms.KeyExchange,
+		"hostKey", algorithms.HostKey,
+		"clientVersion", string(sshConn.ClientVersion()),
+	)
+	if s.Handshakes != nil {
+		s.Handshakes.WithLabelValues(algorithms.KeyExchange, algorithms.HostKey).Inc()
+	}
+
 	newConn := NewSSHServerConn(
 		s.Ctx,
 		newLogger,
 		sshConn,
 		s,
 	)
+
+	if err := newConn.announceHostKeys(); err != nil {
+		newLogger.Info("announce host keys", "err", err)
+	}
 
 	s.Conns.Store(sshConn.RemoteAddr().String(), newConn)
 
@@ -897,10 +920,17 @@ func NewSSHServerWithConfig(
 	middleware, subsystemMiddleware []SSHServerMiddleware,
 	channelMiddleware map[string]SSHServerChannelMiddleware,
 ) (*SSHServer, error) {
+	var algorithms ssh.Config
+	algorithms.SetDefaults()
+	algorithms.KeyExchanges = slices.DeleteFunc(slices.Clone(algorithms.KeyExchanges), func(kex string) bool {
+		return kex == ssh.InsecureKeyExchangeDH14SHA1
+	})
+
 	server := NewSSHServer(ctx, logger, &SSHServerConfig{
 		App:        app,
 		ListenAddr: fmt.Sprintf("%s:%s", host, port),
 		ServerConfig: &ssh.ServerConfig{
+			Config:            algorithms,
 			PublicKeyCallback: pubKeyAuthHandler,
 		},
 		Middleware:          middleware,
@@ -913,64 +943,23 @@ func NewSSHServerWithConfig(
 	}
 
 	if hostKey != "" {
-		pemBytes, err := os.ReadFile(hostKey)
+		signer, err := loadHostKey(logger, hostKey, generateEd25519Key)
 		if err != nil {
-			logger.Error("failed to read private key file", "error", err)
-			if !os.IsNotExist(err) {
-				return nil, err
-			}
-
-			logger.Info("generating new private key")
-
-			pubKey, privKey, err := ed25519.GenerateKey(rand.Reader)
-			if err != nil {
-				logger.Error("failed to generate private key", "error", err)
-				return nil, err
-			}
-
-			privb, err := ssh.MarshalPrivateKey(privKey, "")
-			if err != nil {
-				logger.Error("failed to marshal private key", "error", err)
-				return nil, err
-			}
-
-			block := &pem.Block{
-				Type:  "OPENSSH PRIVATE KEY",
-				Bytes: privb.Bytes,
-			}
-
-			if err = os.MkdirAll(path.Dir(hostKey), 0700); err != nil {
-				logger.Error("failed to create ssh_data directory", "error", err)
-				return nil, err
-			}
-
-			pemBytes = pem.EncodeToMemory(block)
-
-			if err = os.WriteFile(hostKey, pemBytes, 0600); err != nil {
-				logger.Error("failed to write private key", "error", err)
-				return nil, err
-			}
-
-			sshPubKey, err := ssh.NewPublicKey(pubKey)
-			if err != nil {
-				logger.Error("failed to create public key", "error", err)
-				return nil, err
-			}
-
-			pubb := ssh.MarshalAuthorizedKey(sshPubKey)
-			if err = os.WriteFile(fmt.Sprintf("%s.pub", hostKey), pubb, 0600); err != nil {
-				logger.Error("failed to write public key", "error", err)
-				return nil, err
-			}
-		}
-
-		signer, err := ssh.ParsePrivateKey(pemBytes)
-		if err != nil {
-			logger.Error("failed to parse private key", "error", err)
 			return nil, err
 		}
-
 		server.Config.AddHostKey(signer)
+
+		if signer.PublicKey().Type() != ssh.KeyAlgoMLDSA44Ed25519 {
+			composite, err := loadHostKey(logger, hostKey+compositeKeySuffix, generateCompositeKey)
+			if err != nil {
+				return nil, err
+			}
+			// AddHostKey would replace the configured key with one of its type.
+			if keyType := composite.PublicKey().Type(); keyType != ssh.KeyAlgoMLDSA44Ed25519 {
+				return nil, fmt.Errorf("host key %s is %s, want %s", hostKey+compositeKeySuffix, keyType, ssh.KeyAlgoMLDSA44Ed25519)
+			}
+			server.Config.AddHostKey(composite)
+		}
 	}
 
 	return server, nil

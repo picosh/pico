@@ -34,6 +34,7 @@
 		}
 	}
 	tls {$APP_EMAIL} {
+		key_type p384
 		on_demand
 	}
 	encode zstd gzip
@@ -49,6 +50,7 @@
 		}
 	}
 	tls {$APP_EMAIL} {
+		key_type p384
 		dns cloudflare {$CF_API_TOKEN}
 		resolvers 1.1.1.1
 	}

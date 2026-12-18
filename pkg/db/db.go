@@ -21,7 +21,9 @@ var ErrPublicKeyIsCert = errors.New("ssh certificates can't be added as keys, ad
 // Accounts hold plain keys: a cert's own key is checked only through its CA.
 func IsCertKey(key string) bool {
 	keyType, _, _ := strings.Cut(strings.TrimSpace(key), " ")
-	return strings.HasSuffix(keyType, "-cert-v01@openssh.com")
+	// ssh-ed25519-cert-v01@openssh.com and ssh-mldsa44-ed25519-cert are certs.
+	name, _, _ := strings.Cut(keyType, "@")
+	return strings.HasSuffix(strings.TrimSuffix(name, "-v01"), "-cert")
 }
 
 var ErrPostChanged = errors.New("post changed while it was being updated")

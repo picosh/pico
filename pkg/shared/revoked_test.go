@@ -15,9 +15,7 @@ import (
 func newIDCert(t *testing.T, ca ssh.Signer, key ssh.PublicKey, keyID string, principals ...string) *ssh.Certificate {
 	t.Helper()
 	cert := &ssh.Certificate{Key: key, CertType: ssh.UserCert, KeyId: keyID, ValidPrincipals: principals, ValidBefore: ssh.CertTimeInfinity}
-	if err := cert.SignCert(rand.Reader, ca); err != nil {
-		t.Fatal(err)
-	}
+	signTestCert(t, ca, cert)
 	return cert
 }
 

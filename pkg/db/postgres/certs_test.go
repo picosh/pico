@@ -109,7 +109,9 @@ func TestFindCertsInAccessLogs(t *testing.T) {
 		{alice.ID, cert + "AAAA"},
 		{alice.ID, "sk-" + cert + "BBBB"},
 		{alice.ID, cert + "AAAA"},
+		{alice.ID, "ssh-mldsa44-ed25519-cert DDDD"},
 		{alice.ID, "ssh-ed25519 AAAA"},
+		{alice.ID, "ssh-mldsa44-ed25519 AAAA"},
 		{alice.ID, ""},
 		{bob.ID, cert + "CCCC"},
 	} {
@@ -129,7 +131,7 @@ func TestFindCertsInAccessLogs(t *testing.T) {
 			t.Errorf("%s has no time", c.Pubkey)
 		}
 	}
-	if want := []string{cert + "AAAA", "sk-" + cert + "BBBB"}; !slices.Equal(got, want) {
+	if want := []string{"ssh-mldsa44-ed25519-cert DDDD", cert + "AAAA", "sk-" + cert + "BBBB"}; !slices.Equal(got, want) {
 		t.Errorf("FindCertsInAccessLogs = %q, want %q", got, want)
 	}
 }

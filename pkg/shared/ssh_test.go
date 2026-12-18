@@ -75,10 +75,30 @@ func newTestCert(t *testing.T, ca ssh.Signer, key ssh.PublicKey, principals []st
 		ValidPrincipals: principals,
 		ValidBefore:     ssh.CertTimeInfinity,
 	}
-	if err := cert.SignCert(rand.Reader, ca); err != nil {
+	signTestCert(t, ca, cert)
+	return cert
+}
+
+// signTestCert also signs certs without principals, which ssh-keygen makes and
+// SignCert refuses.
+func signTestCert(t *testing.T, ca ssh.Signer, cert *ssh.Certificate) {
+	t.Helper()
+	if len(cert.ValidPrincipals) > 0 {
+		if err := cert.SignCert(rand.Reader, ca); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
+	cert.Nonce = []byte("nonce")
+	cert.SignatureKey = ca.PublicKey()
+	// The signature covers everything before its own length.
+	unsigned := cert.Marshal()
+	sig, err := ca.Sign(rand.Reader, unsigned[:len(unsigned)-4])
+	if err != nil {
 		t.Fatal(err)
 	}
-	return cert
+	cert.Signature = sig
 }
 
 func newTestSigner(t *testing.T) ssh.Signer {
