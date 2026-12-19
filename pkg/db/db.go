@@ -646,6 +646,7 @@ var DenyList = []string{
 	"create",
 	"www",
 	"public",
+	"any",
 	"global",
 	"g",
 	"root",
