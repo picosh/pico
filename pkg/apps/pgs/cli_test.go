@@ -131,3 +131,28 @@ func TestCliAclHttpPass(t *testing.T) {
 		t.Fatalf("password printed: %s", sesh.String())
 	}
 }
+
+// A private project ignores any --acl values it was given.
+func TestCliAclPrivate(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	dbpool := NewPgsDb(logger)
+	user := dbpool.Users[0]
+	st, err := storage.NewStorageMemory(map[string]map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := NewConfig(logger, dbpool, st, discardPubsub{})
+	sesh := &fakeCmdSession{}
+	cmd := &Cmd{User: user, Session: sesh, Log: logger, Store: st, Dbpool: dbpool, Write: true, Cfg: cfg}
+
+	if err := cmd.acl("test", "private", []string{"ignored"}); err != nil {
+		t.Fatal(err)
+	}
+	project, err := dbpool.FindProjectByName(user.ID, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.Acl.Type != "private" || len(project.Acl.Data) != 0 {
+		t.Fatalf("acl = %+v, want private with no data", project.Acl)
+	}
+}

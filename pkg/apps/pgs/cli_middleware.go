@@ -280,12 +280,12 @@ func Middleware(handler *UploadAssetHandler) pssh.SSHServerMiddleware {
 				return err
 			case "acl":
 				aclCmd, write := flagSet("acl", sesh)
-				aclType := aclCmd.String("type", "", "access type: public, pico, pubkeys, http-pass, http-basic")
+				aclType := aclCmd.String("type", "", "access type: public, private, http-pass, http-basic")
 				var acls arrayFlags
 				aclCmd.Var(
 					&acls,
 					"acl",
-					"list of pico usernames or sha256 public keys, delimited by commas (for http-pass: the password, for http-basic: <user>:<password>)",
+					"for http-pass: the password, for http-basic: <user>:<password>, once per user",
 				)
 				if !flagCheck(aclCmd, projectName, cmdArgs) {
 					return nil
@@ -296,9 +296,9 @@ func Middleware(handler *UploadAssetHandler) pssh.SSHServerMiddleware {
 					opts.bail(err)
 					return err
 				}
-				if !slices.Contains([]string{"public", "pubkeys", "pico", "http-pass", "http-basic"}, *aclType) {
+				if !slices.Contains([]string{"public", "private", "http-pass", "http-basic"}, *aclType) {
 					err := fmt.Errorf(
-						"acl type must be one of the following: [public, pubkeys, pico, http-pass, http-basic], found %s",
+						"acl type must be one of the following: [public, private, http-pass, http-basic], found %s",
 						*aclType,
 					)
 					opts.bail(err)

@@ -141,13 +141,3 @@ func TestHttpBasicServesSite(t *testing.T) {
 		t.Fatalf("session after a credential change: %d", res.Code)
 	}
 }
-
-// Another user's tunnel can't reach an http-basic site.
-func TestHttpBasicOwnerOnlyAccess(t *testing.T) {
-	owner := &db.User{ID: "owner"}
-	other := &db.User{ID: "other"}
-	project := &db.Project{Acl: db.ProjectAcl{Type: "http-basic", Data: []string{"alice:x"}}}
-	if !HasProjectAccess(project, owner, owner, nil) || HasProjectAccess(project, owner, other, nil) {
-		t.Fatal("http-basic access is for the owner only")
-	}
-}

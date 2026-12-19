@@ -103,7 +103,7 @@ type Project struct {
 }
 
 type ProjectAcl struct {
-	Type string   `json:"type" db:"type"` // public, pico, pubkeys, private, http-pass, http-basic
+	Type string   `json:"type" db:"type"` // public, private, http-pass, http-basic
 	Data []string `json:"data" db:"data"`
 }
 

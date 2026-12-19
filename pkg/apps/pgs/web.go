@@ -566,8 +566,6 @@ func (web *WebRouter) ServeAsset(fname string, opts *storage.ImgProcessOpts, has
 	if project.Acl.Type == "http-pass" || project.Acl.Type == "http-basic" {
 		w = noStoreWriter{w}
 	}
-	// A tunnel has already checked access, so only the web asks for a
-	// password.
 	if !hasPerm(project) {
 		switch project.Acl.Type {
 		case "http-pass":

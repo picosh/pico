@@ -221,10 +221,11 @@ migrate:
 	$(MIGRATION_PSQL) < ./sql/migrations/20261124_add_cert_revocations.sql
 	$(MIGRATION_PSQL) < ./sql/migrations/20261128_hash_api_tokens.sql
 	$(MIGRATION_PSQL) < ./sql/migrations/20261209_hash_public_key_indexes.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261219_replace_pico_pubkeys_acls.sql
 .PHONY: migrate
 
 latest:
-	$(MIGRATION_PSQL) < ./sql/migrations/20261209_hash_public_key_indexes.sql
+	$(MIGRATION_PSQL) < ./sql/migrations/20261219_replace_pico_pubkeys_acls.sql
 .PHONY: latest
 
 psql:

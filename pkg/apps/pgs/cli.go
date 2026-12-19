@@ -203,7 +203,7 @@ You can also create private projects when you prefix the project name with 'priv
 
 	rsync -rv ./public/ pgs.sh:/private-site/
 
-This means only you can access the site through a web tunnel or by downloading the files.
+This means the site is not served on the web and only you can download its files.
 `
 	helpStr += "\r\nCommands: [help, stats, ls, fzf, rm, link, unlink, prune, retain, depends, acl, cache, forms]\r\n"
 	helpStr += "For most of these commands you can provide a `-h` to learn about its usage.\r\n"
@@ -254,7 +254,7 @@ This means only you can access the site through a web tunnel or by downloading t
 		},
 		{
 			fmt.Sprintf("acl %s", projectName),
-			"Access control for project (--type public, pico, pubkeys, http-pass, http-basic)",
+			"Access control for project (--type public, private, http-pass, http-basic)",
 		},
 		{
 			fmt.Sprintf("cache %s", projectName),
@@ -590,6 +590,9 @@ func (c *Cmd) acl(projectName, aclType string, acls []string) error {
 		"actType", aclType,
 		"acls", acl.DisplayData(),
 	)
+	if aclType == "private" {
+		acl.Data = []string{}
+	}
 	if aclType == "http-pass" {
 		if len(acls) != 1 || acls[0] == "" {
 			return fmt.Errorf("http-pass needs one password: --acl <password>")
