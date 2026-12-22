@@ -36,6 +36,29 @@ var checksumNames = []struct {
 	{"none", csumNone},
 }
 
+// advertisedChecksums is what this server offers when the client lets it
+// negotiate: md5 alone. A client picks the first of these its own build
+// holds, and every rsync since 3.0 holds md5, so every negotiated session
+// lands on it.
+//
+// The point is not the digest but where it can be read from. The --checksum
+// digest is taken over the file's bytes alone, unseeded, which is exactly
+// what S3 puts in an ETag for an object stored in one part -- and a listing
+// carries an ETag, where no listing carries user metadata. So an FS over an
+// object store answers FileChecksum for a whole release from the one request
+// it already made, and asks after no object of its own. xxh64 would be
+// faster to compute and is stored nowhere the storage already looks.
+//
+// A client that names its digest with --checksum-choice is still obeyed:
+// both sides must use the same one, so the choice cannot be overridden from
+// here, and such a session reads whatever the FS has kept for it instead.
+var advertisedChecksums = []struct {
+	name string
+	typ  csumType
+}{
+	{"md5", csumMD5},
+}
+
 func parseChecksumName(name string) (csumType, error) {
 	for _, c := range checksumNames {
 		if c.name == name {
@@ -43,6 +66,23 @@ func parseChecksumName(name string) (csumType, error) {
 		}
 	}
 	return 0, fmt.Errorf("unknown checksum name: %s", name)
+}
+
+// name is rsync's name for the digest, as it is negotiated and as
+// FileChecksummer is asked for it. A type with no name of its own returns "".
+func (t csumType) name() string {
+	switch t {
+	case csumXXH64:
+		return "xxh64"
+	case csumMD5:
+		return "md5"
+	case csumMD4, csumMD4Old:
+		// The implied digest of protocols 27-29 is the same md4; only the
+		// whole-file transfer sum of those protocols is seeded, not this one.
+		return "md4"
+	default:
+		return ""
+	}
 }
 
 func (t csumType) size() int {

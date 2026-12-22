@@ -3,7 +3,6 @@ package rsync
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path"
 	"slices"
@@ -479,14 +478,60 @@ func (s *session) receiveSums() (sumHead, []sumBuf, error) {
 }
 
 func (s *session) fileChecksum(name string) ([]byte, error) {
+	sum, ok, err := s.storedChecksum(name)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return sum, nil
+	}
 	f, info, err := s.fs.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	h := s.cs.newFileSum()
-	if _, err := io.Copy(h, io.NewSectionReader(f, 0, info.Size)); err != nil {
-		return nil, err
+	buf := make([]byte, min(info.Size, checksumWindow))
+	for off := int64(0); off < info.Size; {
+		n := min(int64(len(buf)), info.Size-off)
+		if err := readFullAt(f, buf[:n], off); err != nil {
+			return nil, err
+		}
+		h.Write(buf[:n])
+		off += n
 	}
 	return h.Sum(nil), nil
+}
+
+// checksumWindow is how much of a file is read at a time to compute its
+// digest. A File is an io.ReaderAt, and an FS that serves one over the
+// network can spend a request on every call, so what the read costs is
+// decided by this and not by the size of the file. io.Copy would read in
+// 32 KiB, a request every 32 KiB.
+const checksumWindow = 2 << 20
+
+// storedChecksum asks the FS for the file's --checksum digest, which spares
+// reading the file. It reports false when the FS keeps none, or none of the
+// kind this session negotiated.
+func (s *session) storedChecksum(name string) ([]byte, bool, error) {
+	fsys, ok := s.fs.(FileChecksummer)
+	if !ok {
+		return nil, false, nil
+	}
+	kind := s.cs.file.name()
+	if kind == "" {
+		return nil, false, nil
+	}
+	sum, ok, err := fsys.FileChecksum(name, kind)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return nil, false, nil
+	}
+	if len(sum) != s.cs.file.size() {
+		return nil, false, fmt.Errorf("stored %s checksum of %q is %d bytes, want %d", kind, name, len(sum), s.cs.file.size())
+	}
+	s.logger.Debug("stored checksum used", "name", name, "kind", kind)
+	return sum, true, nil
 }

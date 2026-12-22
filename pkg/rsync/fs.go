@@ -45,6 +45,78 @@ type FS interface {
 	Remove(name string, isDir bool) error
 }
 
+// FileCopier is an FS that can copy a file from one path to another itself,
+// without the data going over the wire or through the server. It is what
+// makes --link-dest and --copy-dest worth having on storage that has no
+// hard links: a file an earlier transfer already stored is copied inside the
+// storage instead of being sent again. Storage that can share the bytes --
+// an object store that deduplicates, a filesystem with reflinks -- pays
+// almost nothing for it.
+//
+// info describes the file as the sender has it, so dst must end up with that
+// modification time, which is not necessarily src's. An FS that does not
+// implement this is not asked twice: the transfer falls back to sending the
+// file, with src as the basis for its delta, which is correct but not free.
+type FileCopier interface {
+	CopyFile(dst string, src string, info FileInfo) error
+}
+
+// FileChecksummer is an FS that already knows a file's --checksum digest, so
+// that the server need not read the file to compute it. It is optional: an FS
+// that does not implement it, or that holds no digest for the file, is read
+// as before. Storage that keeps the digest beside the file -- an object
+// store's user metadata, say -- turns a whole-file read per file in the list
+// into whatever its Stat already costs.
+//
+// kind is rsync's name for the digest the session negotiated: "xxh64", "md5"
+// or "md4". The --checksum digest is taken over the file's bytes alone,
+// unseeded, so one computed in an earlier session is still true in this one.
+// sum is the raw digest, as many bytes as that kind has, little-endian for
+// xxh64 as rsync sends it; a sum of the wrong length fails the transfer
+// rather than being quietly compared. ok false means the FS has no digest to
+// offer, which is not an error.
+type FileChecksummer interface {
+	FileChecksum(name string, kind string) (sum []byte, ok bool, err error)
+}
+
+// SessionAware is an FS that is told how this transfer compares files, once
+// the handshake has settled it and before anything is read or written. It is
+// optional, and an FS that does not implement it is simply not told.
+//
+// What it is for: a quick check that compares digests never looks at
+// FileInfo.ModTime, so an FS whose ModTime costs a request of its own -- an
+// object store that keeps it in user metadata, where a listing answers the
+// key, the size and the ETag but no metadata of the caller's -- can leave it
+// out for such a transfer and answer Stat from cheaper ground. An FS
+// that does so must still answer ModTime for every transfer that compares it,
+// which is any of them where neither AlwaysChecksum nor SizeOnly is set, and
+// any with UpdateOnly whatever else it says.
+type SessionAware interface {
+	Session(info SessionInfo)
+}
+
+// SessionInfo is what the handshake settled about a transfer, as far as an FS
+// has any use for it.
+type SessionInfo struct {
+	// Sender is set when the server sends the files and the client receives
+	// them. A sending server puts ModTime in the file list for every file it
+	// offers, so it is needed whatever the comparison does with it.
+	Sender bool
+	// AlwaysChecksum is --checksum: a file is unchanged when its size and
+	// its whole-file digest match, and ModTime is not compared.
+	AlwaysChecksum bool
+	// SizeOnly is --size-only: size alone decides, and ModTime is not
+	// compared either.
+	SizeOnly bool
+	// UpdateOnly is --update, which compares ModTime to leave a newer file
+	// alone, whatever AlwaysChecksum or SizeOnly say.
+	UpdateOnly bool
+	// ChecksumKind is rsync's name for the digest this session negotiated,
+	// the same name FileChecksummer is asked with: "xxh64", "md5", "md4", or
+	// "" where none was settled.
+	ChecksumKind string
+}
+
 // mapFile gives windowed access to a file being sent, like rsync's
 // map_ptr. Returned slices are valid until the next call. After a read error
 // it returns zeroes and records the error, which the caller checks once the

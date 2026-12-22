@@ -8,6 +8,7 @@
 package rsyncopts
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -108,6 +109,7 @@ type Options struct {
 	min_size          int64
 	batch_mode        int
 	basis_dirs        []string
+	alt_dest_type     AltDestType
 	modify_window_set int
 
 	// order matches long_options order
@@ -589,6 +591,18 @@ func (o *Options) table() []poptOption {
 	}
 }
 
+// AltDestType is which of rsync's alternate destination options gave the
+// basis directories: --link-dest, --copy-dest or --compare-dest. They are one
+// setting in rsync, and only one kind can be in force.
+type AltDestType int
+
+const (
+	AltDestNone AltDestType = iota
+	AltDestCompare
+	AltDestCopy
+	AltDestLink
+)
+
 // ParseArguments parses the arguments that follow "rsync" on the command
 // line (rsync/options.c:parse_arguments).
 func ParseArguments(args []string) (*Context, error) {
@@ -727,6 +741,19 @@ func ParseArguments(args []string) (*Context, error) {
 			opts.append_mode++
 
 		case OPT_LINK_DEST, OPT_COPY_DEST, OPT_COMPARE_DEST:
+			kind := AltDestLink
+			switch opt {
+			case OPT_COPY_DEST:
+				kind = AltDestCopy
+			case OPT_COMPARE_DEST:
+				kind = AltDestCompare
+			}
+			// As rsync does: the three are one setting, and only one kind of
+			// alternate destination can be in force.
+			if opts.alt_dest_type != AltDestNone && opts.alt_dest_type != kind {
+				return nil, errors.New("ERROR: cannot mix --compare-dest, --copy-dest, and --link-dest")
+			}
+			opts.alt_dest_type = kind
 			opts.basis_dirs = append(opts.basis_dirs, pc.poptGetOptArg())
 
 		case OPT_INFO:
@@ -933,5 +960,25 @@ func (o *Options) FilesFrom() string        { return o.files_from }
 func (o *Options) MissingArgs() int         { return o.missing_args }
 func (o *Options) BatchMode() bool          { return o.batch_mode != 0 }
 func (o *Options) BasisDirs() []string      { return o.basis_dirs }
+
+// AltDestType says which of --link-dest, --copy-dest and --compare-dest the
+// BasisDirs came from.
+func (o *Options) AltDestType() AltDestType { return o.alt_dest_type }
 func (o *Options) Iconv() string            { return o.iconv_opt }
 func (o *Options) ModifyWindowSet() bool    { return o.modify_window_set != 0 }
+
+// AltDestOpt is the name of that option, for a message about one of its
+// directories (rsync/options.c:alt_dest_opt). It is empty when there are
+// none.
+func (o *Options) AltDestOpt() string {
+	switch o.alt_dest_type {
+	case AltDestCompare:
+		return "--compare-dest"
+	case AltDestCopy:
+		return "--copy-dest"
+	case AltDestLink:
+		return "--link-dest"
+	default:
+		return ""
+	}
+}
