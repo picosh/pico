@@ -673,7 +673,7 @@ func (web *webRouter) rssBlogHandler(w http.ResponseWriter, r *http.Request) {
 		ext := filepath.Ext(post.Filename)
 		switch ext {
 		case ".md":
-			parsed, err := shared.ParseText(post.Text)
+			parsed, err := shared.ParseFeedText(post.Text)
 			if err != nil {
 				logger.Error("parse post text", "err", err.Error())
 			}
@@ -681,7 +681,7 @@ func (web *webRouter) rssBlogHandler(w http.ResponseWriter, r *http.Request) {
 			footer, err := dbpool.FindPostWithFilename("_footer.md", user.ID, cfg.Space)
 			var footerHTML string
 			if err == nil {
-				footerParsed, err := shared.ParseText(footer.Text)
+				footerParsed, err := shared.ParseFeedText(footer.Text)
 				if err != nil {
 					logger.Error("parse footer text", "err", err.Error())
 				}
@@ -785,7 +785,7 @@ func (web *webRouter) rssHandler(w http.ResponseWriter, r *http.Request) {
 		ext := filepath.Ext(post.Filename)
 		switch ext {
 		case ".md":
-			parsed, err := shared.ParseText(post.Text)
+			parsed, err := shared.ParseFeedText(post.Text)
 			if err != nil {
 				logger.Error(err.Error())
 			}

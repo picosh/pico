@@ -226,6 +226,15 @@ func CreateGoldmark(extenders ...goldmark.Extender) goldmark.Markdown {
 }
 
 func ParseText(text string) (*ParsedText, error) {
+	return parseText(text, true)
+}
+
+// ParseFeedText renders Markdown for readers that don't load our syntax stylesheet.
+func ParseFeedText(text string) (*ParsedText, error) {
+	return parseText(text, false)
+}
+
+func parseText(text string, highlightCode bool) (*ParsedText, error) {
 	parsed := ParsedText{
 		MetaData: &MetaData{
 			Tags:      []string{},
@@ -233,22 +242,23 @@ func ParseText(text string) (*ParsedText, error) {
 			PublishAt: &time.Time{},
 		},
 	}
-	hili := highlighting.NewHighlighting(
-		highlighting.WithFormatOptions(
-			html.WithLineNumbers(true),
-			html.WithClasses(true),
-		),
-	)
 	extenders := []goldmark.Extender{
 		extension.GFM,
 		extension.Footnote,
 		meta.Meta,
 		&hashtag.Extender{},
-		hili,
 		&anchor.Extender{
 			Position: anchor.After,
 			Texter:   anchor.Text("#"),
 		},
+	}
+	if highlightCode {
+		extenders = append(extenders, highlighting.NewHighlighting(
+			highlighting.WithFormatOptions(
+				html.WithLineNumbers(true),
+				html.WithClasses(true),
+			),
+		))
 	}
 	md := CreateGoldmark(extenders...)
 	context := parser.NewContext()

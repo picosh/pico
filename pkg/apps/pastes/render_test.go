@@ -73,6 +73,21 @@ func TestRenderMarkdownSanitizes(t *testing.T) {
 	}
 }
 
+func TestRenderMarkdownLoadsCodeStyles(t *testing.T) {
+	t.Chdir("../../..")
+	h := renderHandler(t, &db.Post{Filename: "doc.md", Text: "```json\n{\"ok\": true}\n```\n"})
+	site := "https://tester.pastes.test"
+	res := get(h, site+"/render/doc.md")
+	body := res.Body.String()
+	if res.Code != http.StatusOK || !strings.Contains(body, `href="/syntax.css"`) || !strings.Contains(body, `class="ln"`) {
+		t.Fatalf("rendered paste = %d %q", res.Code, body)
+	}
+	css := get(h, site+"/syntax.css")
+	if css.Code != http.StatusOK || css.Header().Get("Content-Type") != "text/css" || !strings.Contains(css.Body.String(), ".chroma .ln") {
+		t.Fatalf("syntax stylesheet = %d %q", css.Code, css.Header().Get("Content-Type"))
+	}
+}
+
 func TestRenderHTMLAsUploaded(t *testing.T) {
 	t.Chdir("../../..")
 	text := "<!doctype html><html><head><style>p{color:red}</style></head><body><p>hi</p><script>alert(1)</script></body></html>"
