@@ -72,7 +72,7 @@ func (c *Cmd) output(out string) {
 }
 
 func (c *Cmd) help() {
-	helpStr := "Commands: [help, user, logs, access-logs, certs, chat, not-found, dns-check]\n"
+	helpStr := "Commands: [help, user, logs, access-logs, certs, chat, not-found, dns-check, invite]\n"
 	helpStr += "help - this message\n"
 	helpStr += "user - display user information (returns name, id, account created, pico+ expiration)\n"
 	helpStr += "logs - stream user logs\n"
@@ -81,6 +81,7 @@ func (c *Cmd) help() {
 	helpStr += "chat - IRC chat (must enable pty with `-t` to the SSH command)\n"
 	helpStr += "not-found - return all status 404 requests for a host (hostname.com [year|month])\n"
 	helpStr += "dns-check - check a domain's CNAME/A and TXT records for pgs, prose, tuns and picd custom domains (hostname.com or *.hostname.com)\n"
+	helpStr += "invite - invite a user to pico (<username> [--write])\n"
 	c.output(helpStr)
 }
 
@@ -292,6 +293,14 @@ func Middleware(handler *CliHandler) pssh.SSHServerMiddleware {
 
 			if cmd == "certs" {
 				err = opts.certs(args[1:])
+				if err != nil {
+					sesh.Fatal(err)
+				}
+				return nil
+			}
+
+			if cmd == "invite" {
+				err = opts.invite(args[1:])
 				if err != nil {
 					sesh.Fatal(err)
 				}
