@@ -740,6 +740,9 @@ func TestFindPost(t *testing.T) {
 	if found.Title != "Find Me" {
 		t.Errorf("expected title 'Find Me', got '%s'", found.Title)
 	}
+	if found.Space != "prose" {
+		t.Errorf("expected space 'prose', got '%s'", found.Space)
+	}
 }
 
 func TestFindPostWithFilename(t *testing.T) {
@@ -761,6 +764,9 @@ func TestFindPostWithFilename(t *testing.T) {
 	}
 	if found.Title != "By Filename" {
 		t.Errorf("expected title 'By Filename', got '%s'", found.Title)
+	}
+	if found.Space != "prose" {
+		t.Errorf("expected space 'prose', got '%s'", found.Space)
 	}
 }
 

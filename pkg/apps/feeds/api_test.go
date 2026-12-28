@@ -4,7 +4,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/picosh/pico/pkg/db"
 	"github.com/picosh/pico/pkg/db/stub"
@@ -64,7 +66,24 @@ func TestDigestLinksOnlyTouchFeedsPosts(t *testing.T) {
 		t.Fatalf("prose post was removed: %v", err)
 	}
 
+	before := time.Now()
 	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "https://"+cfg.Domain+"/keep-alive/"+digest.ID, nil))
+	if res.Code != http.StatusOK {
+		t.Fatalf("keep-alive of a feeds post = %d", res.Code)
+	}
+	updated, err := posts.FindPost(digest.ID)
+	if err != nil {
+		t.Fatalf("find digest after keep-alive: %v", err)
+	}
+	if updated.ExpiresAt == nil || !updated.ExpiresAt.After(before.AddDate(0, 2, 0)) {
+		t.Fatalf("keep-alive ExpiresAt = %v, want ~3 months after %v", updated.ExpiresAt, before)
+	}
+	if !strings.Contains(res.Body.String(), updated.ExpiresAt.String()) {
+		t.Errorf("keep-alive body = %q, want expiration %q", res.Body.String(), updated.ExpiresAt.String())
+	}
+
+	res = httptest.NewRecorder()
 	mux.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "https://"+cfg.Domain+"/unsub/"+digest.ID, nil))
 	if res.Code != http.StatusOK {
 		t.Fatalf("unsub of a feeds post = %d", res.Code)

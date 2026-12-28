@@ -10,7 +10,7 @@ import (
 
 var SelectPost = `
 	posts.id, user_id, app_users.name, filename, slug, title, text, description,
-	posts.created_at, publish_at, posts.updated_at, hidden, file_size, mime_type, shasum, data, expires_at, views`
+	posts.created_at, publish_at, posts.updated_at, hidden, file_size, mime_type, shasum, data, expires_at, views, cur_space`
 
 func CreatePostWithTagsByRow(r RowScanner) (*db.Post, error) {
 	post := &db.Post{}
@@ -34,6 +34,7 @@ func CreatePostWithTagsByRow(r RowScanner) (*db.Post, error) {
 		&post.Data,
 		&post.ExpiresAt,
 		&post.Views,
+		&post.Space,
 		&tagStr,
 	)
 	if err != nil {

@@ -62,12 +62,12 @@ func (web *webRouter) keepAliveHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Content-Type", "text/plain")
 
 	logger.Info(
-		"Success! This feed will stay active until %s or by clicking the link in your digest email again",
-		"expiresAt", now,
+		"keep alive extended",
+		"expiresAt", expiresAt,
 	)
 	txt := fmt.Sprintf(
 		"Success! This feed will stay active until %s or by clicking the link in your digest email again",
-		now,
+		expiresAt,
 	)
 	_, err = w.Write([]byte(txt))
 	if err != nil {
