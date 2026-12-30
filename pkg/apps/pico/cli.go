@@ -72,11 +72,12 @@ func (c *Cmd) output(out string) {
 }
 
 func (c *Cmd) help() {
-	helpStr := "Commands: [help, user, logs, access-logs, certs, chat, not-found, dns-check, invite]\n"
+	helpStr := "Commands: [help, user, logs, access-logs, notifications, certs, chat, not-found, dns-check, invite]\n"
 	helpStr += "help - this message\n"
 	helpStr += "user - display user information (returns name, id, account created, pico+ expiration)\n"
 	helpStr += "logs - stream user logs\n"
 	helpStr += "access-logs - fetch access logs from the last 30 days\n"
+	helpStr += "notifications - display user notifications feed\n"
 	helpStr += "certs - list, revoke and unrevoke ssh certificates ([revoked | revoke | unrevoke])\n"
 	helpStr += "chat - IRC chat (must enable pty with `-t` to the SSH command)\n"
 	helpStr += "not-found - return all status 404 requests for a host (hostname.com [year|month])\n"
@@ -119,6 +120,19 @@ func (c *Cmd) notFound(host, interval string) error {
 	for _, url := range urls {
 		c.output(fmt.Sprintf("%d %s", url.Count, url.Url))
 	}
+	return nil
+}
+
+func (c *Cmd) notifications() error {
+	feed, err := shared.UserFeed(c.Dbpool, c.User, "")
+	if err != nil {
+		return err
+	}
+	if len(feed.Items) == 0 {
+		c.output("no notifications")
+		return nil
+	}
+	c.output(strings.ReplaceAll(shared.FormatFeedText(feed), "\n", "\r\n"))
 	return nil
 }
 
@@ -284,6 +298,12 @@ func Middleware(handler *CliHandler) pssh.SSHServerMiddleware {
 				// access_logs is the command's old name.
 				case "access-logs", "access_logs":
 					err = opts.accessLogs(sesh.Context())
+					if err != nil {
+						sesh.Fatal(err)
+					}
+					return nil
+				case "notifications":
+					err = opts.notifications()
 					if err != nil {
 						sesh.Fatal(err)
 					}

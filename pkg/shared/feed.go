@@ -3,10 +3,13 @@ package shared
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gorilla/feeds"
 	"github.com/picosh/pico/pkg/db"
+	"golang.org/x/net/html"
 )
 
 func genUserFeedTmpl(title, msg string) string {
@@ -177,4 +180,201 @@ func genFeedItem(userName string, now time.Time, expiresAt time.Time, warning ti
 	}
 
 	return nil
+}
+
+// FeedItemContent returns a feed item's formatted plain-text body.
+func FeedItemContent(item *feeds.Item) string {
+	if item == nil {
+		return ""
+	}
+	raw := item.Content
+	if raw == "" {
+		raw = item.Description
+	}
+	return FormatFeedContent(raw)
+}
+
+// FormatFeedText formats a feed for plain terminal output.
+func FormatFeedText(feed *feeds.Feed) string {
+	if feed == nil || len(feed.Items) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(feed.Items))
+	for _, item := range feed.Items {
+		var b strings.Builder
+		title := SanitizeTerminalText(item.Title)
+		if title != "" {
+			b.WriteString(title)
+		}
+		if !item.Created.IsZero() {
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(item.Created.Format(time.RFC3339))
+		}
+		body := FeedItemContent(item)
+		if body != "" {
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString(body)
+		}
+		parts = append(parts, b.String())
+	}
+	return strings.Join(parts, "\n\n---\n\n")
+}
+
+// FormatFeedContent converts feed item HTML to plain text for terminal display.
+func FormatFeedContent(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	doc, err := html.Parse(strings.NewReader(raw))
+	if err != nil {
+		return strings.TrimSpace(SanitizeTerminalText(raw))
+	}
+
+	var b strings.Builder
+	writeFeedHTMLNode(&b, doc)
+	return normalizeFeedText(b.String())
+}
+
+// SanitizeTerminalText removes control characters except common whitespace.
+func SanitizeTerminalText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			if r == '\n' || r == '\t' || r == '\r' {
+				b.WriteRune(r)
+			}
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func writeFeedHTMLNode(b *strings.Builder, n *html.Node) {
+	switch n.Type {
+	case html.TextNode:
+		writeInlineText(b, n.Data)
+		return
+	case html.ElementNode:
+		switch n.Data {
+		case "head", "style", "script":
+			return
+		case "br":
+			b.WriteByte('\n')
+			return
+		case "li":
+			ensureNewline(b, 1)
+			b.WriteString("- ")
+			writeFeedHTMLChildren(b, n)
+			ensureNewline(b, 1)
+			return
+		case "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "ul", "ol", "blockquote":
+			ensureNewline(b, 2)
+			writeFeedHTMLChildren(b, n)
+			ensureNewline(b, 2)
+			return
+		case "a":
+			start := b.Len()
+			writeFeedHTMLChildren(b, n)
+			href := htmlAttr(n, "href")
+			if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
+				href = SanitizeTerminalText(href)
+				linkText := strings.TrimSpace(b.String()[start:])
+				if linkText != href && !strings.EqualFold(strings.TrimPrefix(href, "https://"), linkText) && !strings.EqualFold(strings.TrimPrefix(href, "http://"), linkText) {
+					if linkText != "" {
+						b.WriteByte(' ')
+					}
+					b.WriteByte('(')
+					b.WriteString(href)
+					b.WriteByte(')')
+				}
+			}
+			return
+		}
+	}
+	writeFeedHTMLChildren(b, n)
+}
+
+func writeFeedHTMLChildren(b *strings.Builder, n *html.Node) {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		writeFeedHTMLNode(b, c)
+	}
+}
+
+func htmlAttr(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func writeInlineText(b *strings.Builder, s string) {
+	inSpace := b.Len() == 0
+	if !inSpace {
+		last := b.String()[b.Len()-1]
+		inSpace = last == ' ' || last == '\n'
+	}
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			if !inSpace {
+				b.WriteByte(' ')
+				inSpace = true
+			}
+			continue
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+		inSpace = false
+	}
+}
+
+func ensureNewline(b *strings.Builder, count int) {
+	s := b.String()
+	trimmed := strings.TrimRight(s, " ")
+	if len(trimmed) != len(s) {
+		b.Reset()
+		b.WriteString(trimmed)
+	}
+	if b.Len() == 0 {
+		return
+	}
+	have := 0
+	for i := b.Len() - 1; i >= 0 && b.String()[i] == '\n'; i-- {
+		have++
+	}
+	for range count - have {
+		b.WriteByte('\n')
+	}
+}
+
+func normalizeFeedText(s string) string {
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	blanks := 0
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			if len(out) == 0 || blanks >= 1 {
+				continue
+			}
+			blanks++
+			out = append(out, "")
+			continue
+		}
+		blanks = 0
+		out = append(out, line)
+	}
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
+	}
+	return strings.Join(out, "\n")
 }

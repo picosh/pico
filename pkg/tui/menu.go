@@ -14,6 +14,7 @@ var menuChoices = []string{
 	"tokens",
 	"logs",
 	"access-logs",
+	"notifications",
 	"analytics",
 	"pages",
 	"tuns",

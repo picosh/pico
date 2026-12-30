@@ -96,7 +96,7 @@ func (app *App) CaptureEvent(ev vaxis.Event) (vxfw.Command, error) {
 	switch msg := ev.(type) {
 	case sessionClosed:
 		return vxfw.QuitCmd{}, nil
-	case SitesLoaded, SiteStatsLoaded, AccessLogsLoaded:
+	case SitesLoaded, SiteStatsLoaded, AccessLogsLoaded, NotificationsLoaded:
 		// Results can arrive before the focus path reflects navigation.
 		if page, ok := app.GetCurPage().(vxfw.EventHandler); ok {
 			cmd, err := page.HandleEvent(ev, vxfw.TargetPhase)
@@ -389,20 +389,21 @@ func NewTui(opts vaxis.Options, shrd *SharedModel) error {
 
 	shrd.App = app
 	pages := map[string]vxfw.Widget{
-		HOME:          NewMenuPage(shrd),
-		"pubkeys":     NewPubkeysPage(shrd),
-		"add-pubkey":  NewAddPubkeyPage(shrd),
-		"invite":      NewAddInvitePage(shrd),
-		"tokens":      NewTokensPage(shrd),
-		"add-token":   NewAddTokenPage(shrd),
-		"signup":      NewSignupPage(shrd),
-		"pico+":       NewPlusPage(shrd),
-		"logs":        NewLogsPage(shrd),
-		"analytics":   NewAnalyticsPage(shrd),
-		"chat":        NewChatPage(shrd),
-		"tuns":        NewTunsPage(shrd),
-		"access-logs": NewAccessLogsPage(shrd),
-		"pages":       NewPagesPage(shrd),
+		HOME:            NewMenuPage(shrd),
+		"pubkeys":       NewPubkeysPage(shrd),
+		"add-pubkey":    NewAddPubkeyPage(shrd),
+		"invite":        NewAddInvitePage(shrd),
+		"tokens":        NewTokensPage(shrd),
+		"add-token":     NewAddTokenPage(shrd),
+		"signup":        NewSignupPage(shrd),
+		"pico+":         NewPlusPage(shrd),
+		"logs":          NewLogsPage(shrd),
+		"analytics":     NewAnalyticsPage(shrd),
+		"chat":          NewChatPage(shrd),
+		"tuns":          NewTunsPage(shrd),
+		"access-logs":   NewAccessLogsPage(shrd),
+		"notifications": NewNotificationsPage(shrd),
+		"pages":         NewPagesPage(shrd),
 	}
 	root := &App{
 		shared: shrd,

@@ -22,6 +22,7 @@ import (
 type cliTestDB struct {
 	*certsDB
 	features map[string]*db.FeatureFlag
+	tunsLogs []*db.TunsEventLog
 }
 
 func (d *cliTestDB) FindUserByName(name string) (*db.User, error) {
@@ -39,6 +40,10 @@ func (d *cliTestDB) FindFeature(userID, name string) (*db.FeatureFlag, error) {
 		return ff, nil
 	}
 	return nil, errors.New("feature not found")
+}
+
+func (d *cliTestDB) FindTunsEventLogs(userID string) ([]*db.TunsEventLog, error) {
+	return d.tunsLogs, nil
 }
 
 func TestUserCommandImpersonation(t *testing.T) {
@@ -170,6 +175,9 @@ func TestUserCommandImpersonation(t *testing.T) {
 	if out := run("admin__alice", adminKey, "certs revoke id:fixture --write"); !strings.Contains(out, "revoked id:fixture") {
 		t.Fatalf("unexpected revocation output: %q", out)
 	}
+	if out := run("alice", aliceKey, "notifications"); !strings.Contains(out, "no notifications") {
+		t.Fatalf("unexpected notifications output: %q", out)
+	}
 	want := map[string]bool{"connect": true, "revoked certs": true}
 	data, err := os.ReadFile(logs.Name())
 	if err != nil {
@@ -191,4 +199,77 @@ func TestUserCommandImpersonation(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("missing impersonated logs: %v", want)
 	}
+}
+
+func TestNotificationsCommand(t *testing.T) {
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	expires := time.Now().UTC().AddDate(0, 0, 5)
+	logTime := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+
+	t.Run("empty feed", func(t *testing.T) {
+		sesh := &fakeSession{}
+		cmd := &Cmd{
+			User:    &db.User{ID: "u1", Name: "alice"},
+			Session: sesh,
+			Dbpool:  stub.NewStubDB(slog.New(slog.DiscardHandler)),
+		}
+		if err := cmd.notifications(); err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(sesh.String()) != "no notifications" {
+			t.Fatalf("got %q, want %q", sesh.String(), "no notifications")
+		}
+	})
+
+	t.Run("formatted feed output", func(t *testing.T) {
+		sesh := &fakeSession{}
+		testDB := &cliTestDB{
+			certsDB: &certsDB{StubDB: stub.NewStubDB(slog.New(slog.DiscardHandler))},
+			features: map[string]*db.FeatureFlag{
+				"u1:plus": {Name: "plus", CreatedAt: &created, ExpiresAt: &expires},
+			},
+			tunsLogs: []*db.TunsEventLog{
+				{
+					EventType:      "connect",
+					ConnectionType: "ssh",
+					RemoteAddr:     "127.0.0.1",
+					TunnelType:     "tcp",
+					TunnelID:       "my-tun",
+					ServerID:       "tuns-1",
+					CreatedAt:      &logTime,
+				},
+			},
+		}
+		cmd := &Cmd{
+			User:    &db.User{ID: "u1", Name: "alice"},
+			Session: sesh,
+			Dbpool:  testDB,
+		}
+		if err := cmd.notifications(); err != nil {
+			t.Fatal(err)
+		}
+		out := sesh.String()
+		for _, want := range []string{
+			"connect tuns event for my-tun\r\n",
+			"Tunnel ID: my-tun\r\n",
+			"pico+ 1-week expiration notice\r\n",
+			"Thanks for joining pico+!",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q:\n%q", want, out)
+			}
+		}
+		if strings.Contains(out, "<p>") || strings.Contains(out, "<br") {
+			t.Errorf("output contains raw HTML:\n%q", out)
+		}
+	})
+
+	t.Run("help lists notifications", func(t *testing.T) {
+		sesh := &fakeSession{}
+		cmd := &Cmd{Session: sesh}
+		cmd.help()
+		if !strings.Contains(sesh.String(), "notifications") {
+			t.Fatalf("help missing notifications:\n%s", sesh.String())
+		}
+	})
 }
